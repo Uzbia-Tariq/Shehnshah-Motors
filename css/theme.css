@@ -1,0 +1,903 @@
+/* =========================================
+   SHEHNSHAH MOTORS — PREMIUM LIGHT THEME
+========================================= */
+
+html[data-theme="light"] {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --line: #dfe3e8;
+
+  --steel: #1c2430;
+  --white: #000000;
+  --muted: #667085;
+
+  --accent: #c8102e;
+  --accent-soft: rgba(200, 16, 46, 0.08);
+}
+
+
+/* =========================================
+   MAIN WEBSITE
+========================================= */
+
+html[data-theme="light"] body {
+  background:
+    linear-gradient(
+      180deg,
+      #ffffff 0%,
+      #f6f7f9 50%,
+      #eef1f4 100%
+    ) !important;
+
+  color: #1c2430 !important;
+}
+
+
+/* =========================================
+   NAVBAR
+========================================= */
+
+html[data-theme="light"] .nav {
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-bottom: 1px solid #e1e4e8 !important;
+
+  box-shadow:
+    0 4px 20px rgba(20, 30, 45, 0.07) !important;
+
+  backdrop-filter: blur(14px);
+}
+
+html[data-theme="light"] .nav__links a {
+  color: #59616b !important;
+}
+
+html[data-theme="light"] .nav__links a:hover,
+html[data-theme="light"] .nav__links a.active {
+  color: #000000 !important;
+}
+
+
+/* NAVBAR SEARCH */
+
+html[data-theme="light"] .nav__search input {
+  background: #f7f8fa !important;
+  color: #151a20 !important;
+  border: 1px solid #e1e4e8 !important;
+}
+
+html[data-theme="light"] .nav__search input::placeholder {
+  color: #8a939e !important;
+}
+
+
+/* NAVBAR BUTTONS */
+
+html[data-theme="light"] .nav__shop-action,
+html[data-theme="light"] .theme-toggle {
+  background: #ffffff !important;
+  color: #303842 !important;
+  border: 1px solid #e1e4e8 !important;
+
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.04) !important;
+}
+
+html[data-theme="light"] .nav__shop-action:hover,
+html[data-theme="light"] .theme-toggle:hover {
+  background: #f7f8fa !important;
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+
+
+/* =========================================
+   HERO SECTION
+========================================= */
+
+html[data-theme="light"] .hero {
+  background:
+    radial-gradient(
+      circle at 90% 10%,
+      rgba(200, 16, 46, 0.10),
+      transparent 30%
+    ),
+    radial-gradient(
+      circle at 5% 95%,
+      rgba(20, 30, 45, 0.04),
+      transparent 30%
+    ),
+    linear-gradient(
+      135deg,
+      #ffffff 0%,
+      #f1f3f6 100%
+    ) !important;
+}
+
+
+/* MAIN HERO TEXT — PURE BLACK */
+
+html[data-theme="light"] .hero h1 {
+  color: #000000 !important;
+  text-shadow: none !important;
+}
+
+
+/* HERO DESCRIPTION */
+
+html[data-theme="light"] .hero p {
+  color: #667085 !important;
+}
+
+
+/* EYEBROW */
+
+html[data-theme="light"] .hero .eyebrow {
+  color: #c8102e !important;
+}
+
+
+/* HERO RIGHT PANEL */
+
+html[data-theme="light"] .hero__panel {
+  color: #1c2430 !important;
+}
+
+html[data-theme="light"] .hero__image,
+html[data-theme="light"] .hero__image--empty {
+  background:
+    linear-gradient(
+      145deg,
+      #ffffff,
+      #eef1f4
+    ) !important;
+
+  border: 1px solid #dfe3e8 !important;
+
+  box-shadow:
+    0 20px 50px rgba(20, 30, 45, 0.10) !important;
+}
+
+
+/* =========================================
+   SECTIONS
+========================================= */
+
+html[data-theme="light"] .section {
+  background: transparent !important;
+}
+
+html[data-theme="light"] .section--alt {
+  background: #eef1f5 !important;
+}
+
+
+/* =========================================
+   HEADINGS & TEXT
+========================================= */
+
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4 {
+  color: #1c2430 !important;
+}
+
+html[data-theme="light"] p,
+html[data-theme="light"] .muted {
+  color: #667085 !important;
+}
+
+
+/* =========================================
+   CARDS & PRODUCTS
+========================================= */
+
+html[data-theme="light"] .card,
+html[data-theme="light"] .shop-car,
+html[data-theme="light"] .product-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e5e9 !important;
+  color: #1c2430 !important;
+
+  box-shadow:
+    0 5px 20px rgba(20, 30, 45, 0.06) !important;
+
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+html[data-theme="light"] .card:hover,
+html[data-theme="light"] .shop-car:hover,
+html[data-theme="light"] .product-card:hover {
+  transform: translateY(-5px);
+
+  border-color: rgba(200, 16, 46, 0.35) !important;
+
+  box-shadow:
+    0 18px 40px rgba(20, 30, 45, 0.12) !important;
+}
+
+
+/* =========================================
+   INPUTS
+========================================= */
+
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+  background: #ffffff !important;
+  color: #1c2430 !important;
+  border-color: #dfe3e8 !important;
+}
+
+html[data-theme="light"] input:focus,
+html[data-theme="light"] select:focus,
+html[data-theme="light"] textarea:focus {
+  border-color: var(--accent) !important;
+
+  box-shadow:
+    0 0 0 3px rgba(200, 16, 46, 0.10) !important;
+}
+
+
+/* =========================================
+   BUTTONS
+========================================= */
+
+html[data-theme="light"] .btn--ghost {
+  background: #ffffff !important;
+  color: #27303a !important;
+  border-color: #cfd5dc !important;
+}
+
+html[data-theme="light"] .btn--ghost:hover {
+  color: #c8102e !important;
+  border-color: #c8102e !important;
+}
+
+
+/* =========================================
+   FOOTER
+========================================= */
+
+html[data-theme="light"] footer,
+html[data-theme="light"] .footer {
+  background: #161d26 !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] footer p,
+html[data-theme="light"] .footer p {
+  color: #aab1b9 !important;
+}
+/* =========================================
+   THEME BUTTON
+========================================= */
+
+html[data-theme="light"] .theme-toggle {
+  background: #ffffff;
+  color: #303842;
+
+  border: 1px solid #e1e4e8;
+
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+html[data-theme="light"] .theme-toggle:hover {
+  color: var(--accent);
+
+  border-color: var(--accent);
+
+  background:
+    rgba(190, 20, 25, 0.05);
+}
+
+/* Theme button */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+
+  min-height: 40px;
+  padding: 8px 12px;
+
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+
+  color: var(--white);
+
+  cursor: pointer;
+  font-size: .72rem;
+  font-weight: 700;
+
+  text-transform: uppercase;
+  letter-spacing: .04em;
+
+  transition: .2s ease;
+}
+
+.theme-toggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.theme-toggle__icon {
+  font-size: 1rem;
+}
+
+@media (max-width: 700px) {
+  .theme-toggle span:last-child {
+    display: none;
+  }
+
+  .theme-toggle {
+    padding: 8px 10px;
+  }
+}
+/* ==========================================
+   PREMIUM LIGHT MODE FINAL OVERRIDES
+========================================== */
+
+html[data-theme="light"] {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --line: #dfe3e8;
+
+  --steel: #1e2935;
+  --white: #17202b;
+  --muted: #667085;
+
+  --accent: #c8102e;
+  --accent-soft: rgba(200, 16, 46, 0.08);
+}
+
+
+/* ==========================================
+   BODY
+========================================== */
+
+html[data-theme="light"] body {
+  background: #f6f7f9 !important;
+  color: #17202b !important;
+}
+
+
+/* ==========================================
+   HERO — FIX MAIN PROBLEM
+========================================== */
+
+html[data-theme="light"] .hero {
+  background:
+    radial-gradient(
+      circle at 85% 15%,
+      rgba(200, 16, 46, 0.12),
+      transparent 28%
+    ),
+    radial-gradient(
+      circle at 10% 90%,
+      rgba(30, 41, 53, 0.06),
+      transparent 30%
+    ),
+    linear-gradient(
+      135deg,
+      #ffffff 0%,
+      #f2f4f7 100%
+    ) !important;
+
+  color: #17202b !important;
+}
+
+
+/* BIG HERO TEXT */
+
+html[data-theme="light"] .hero h1,
+html[data-theme="light"] .hero__title {
+  color: #17202b !important;
+
+  text-shadow: none !important;
+}
+
+
+/* HERO DESCRIPTION */
+
+html[data-theme="light"] .hero p,
+html[data-theme="light"] .hero__content p {
+  color: #667085 !important;
+}
+
+
+/* Small red text */
+
+html[data-theme="light"] .hero .eyebrow,
+html[data-theme="light"] .hero__eyebrow {
+  color: #c8102e !important;
+}
+
+
+/* ==========================================
+   RIGHT HERO CARD
+========================================== */
+
+html[data-theme="light"] .hero__card,
+html[data-theme="light"] .hero__image,
+html[data-theme="light"] .hero__image--empty {
+  background:
+    linear-gradient(
+      145deg,
+      #ffffff,
+      #f1f3f6
+    ) !important;
+
+  border: 1px solid #dfe3e8 !important;
+
+  box-shadow:
+    0 20px 50px rgba(20, 30, 45, 0.12) !important;
+
+  color: #17202b !important;
+}
+
+
+/* Text inside right card */
+
+html[data-theme="light"] .hero__card *,
+html[data-theme="light"] .hero__image--empty * {
+  color: inherit;
+}
+
+html[data-theme="light"] .hero__card h1,
+html[data-theme="light"] .hero__card h2,
+html[data-theme="light"] .hero__card h3,
+html[data-theme="light"] .hero__image--empty h1,
+html[data-theme="light"] .hero__image--empty h2,
+html[data-theme="light"] .hero__image--empty h3 {
+  color: #17202b !important;
+}
+
+
+/* ==========================================
+   NAVBAR
+========================================== */
+
+html[data-theme="light"] .nav {
+  background: rgba(255, 255, 255, 0.96) !important;
+
+  border-bottom: 1px solid #e1e4e8 !important;
+
+  box-shadow:
+    0 4px 18px rgba(20, 30, 45, 0.07) !important;
+
+  backdrop-filter: blur(12px);
+}
+
+
+/* ==========================================
+   SECTIONS
+========================================== */
+
+html[data-theme="light"] .section {
+  background: transparent !important;
+}
+
+html[data-theme="light"] .section--alt {
+  background: #eef1f5 !important;
+}
+
+
+/* ==========================================
+   CARDS
+========================================== */
+
+html[data-theme="light"] .card,
+html[data-theme="light"] .shop-car,
+html[data-theme="light"] .product-card {
+  background: #ffffff !important;
+
+  border: 1px solid #e2e5e9 !important;
+
+  box-shadow:
+    0 5px 20px rgba(20, 30, 45, 0.06) !important;
+
+  color: #17202b !important;
+}
+
+html[data-theme="light"] .card:hover,
+html[data-theme="light"] .shop-car:hover,
+html[data-theme="light"] .product-card:hover {
+  transform: translateY(-5px);
+
+  border-color: rgba(200, 16, 46, 0.35) !important;
+
+  box-shadow:
+    0 18px 40px rgba(20, 30, 45, 0.12) !important;
+}
+
+
+/* ==========================================
+   ALL TEXT FIX
+========================================== */
+
+html[data-theme="light"] h1,
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4 {
+  color: #17202b;
+}
+
+html[data-theme="light"] .muted,
+html[data-theme="light"] .card p {
+  color: #667085 !important;
+}
+
+
+/* ==========================================
+   BUTTONS
+========================================== */
+
+html[data-theme="light"] .btn--ghost {
+  background: #ffffff !important;
+
+  color: #27303a !important;
+
+  border-color: #cfd5dc !important;
+}
+
+html[data-theme="light"] .btn--ghost:hover {
+  border-color: #c8102e !important;
+
+  color: #c8102e !important;
+}
+
+
+/* ==========================================
+   SEARCH / INPUTS
+========================================== */
+
+html[data-theme="light"] input,
+html[data-theme="light"] select,
+html[data-theme="light"] textarea {
+  background: #ffffff !important;
+
+  color: #17202b !important;
+
+  border-color: #dfe3e8 !important;
+}
+
+
+/* ==========================================
+   FOOTER — PREMIUM DARK CONTRAST
+========================================== */
+
+html[data-theme="light"] footer,
+html[data-theme="light"] .footer {
+  background: #161d26 !important;
+
+  color: #ffffff !important;
+}
+
+/* =========================================
+   FINAL LIGHT MODE HERO FIX
+========================================= */
+
+/* HERO BACKGROUND */
+
+html[data-theme="light"] .hero {
+  background:
+    radial-gradient(
+      circle at 100% 0%,
+      rgba(200, 16, 46, 0.06),
+      transparent 35%
+    ),
+    linear-gradient(
+      135deg,
+      #ffffff 0%,
+      #f7f8fa 55%,
+      #eef1f4 100%
+    ) !important;
+}
+
+
+/* MAIN HERO HEADING — PURE BLACK */
+
+html[data-theme="light"] .hero h1 {
+  color: #000000 !important;
+  text-shadow: none !important;
+}
+
+
+/* HERO DESCRIPTION */
+
+html[data-theme="light"] .hero p {
+  color: #5f6873 !important;
+}
+
+
+/* HERO EYEBROW */
+
+html[data-theme="light"] .hero .eyebrow {
+  color: #c8102e !important;
+}
+
+
+/* =========================================
+   RIGHT HERO PANEL
+========================================= */
+
+html[data-theme="light"] .hero__panel {
+  background: #ffffff !important;
+
+  color: #1c2430 !important;
+
+  border: 1px solid #e1e4e8 !important;
+
+  box-shadow:
+    0 20px 50px rgba(20, 30, 45, 0.10) !important;
+}
+
+
+/* PANEL HEADING */
+
+html[data-theme="light"] .hero__panel h3 {
+  color: #111827 !important;
+}
+
+
+/* RED JOB CARD LABEL */
+
+html[data-theme="light"] .hero__panel .pn {
+  color: #c8102e !important;
+}
+
+
+/* SPECIFICATION LIST */
+
+html[data-theme="light"] .hero__panel .spec-list li {
+  border-color: #e5e7eb !important;
+}
+
+
+/* LEFT SIDE TEXT IN SPEC LIST */
+
+html[data-theme="light"] .hero__panel .spec-list li span:first-child {
+  color: #667085 !important;
+}
+
+
+/* RIGHT SIDE TEXT IN SPEC LIST */
+
+html[data-theme="light"] .hero__panel .spec-list li span:last-child {
+  color: #1c2430 !important;
+}
+
+
+/* =========================================
+   HERO IMAGE / WHITE BOX
+========================================= */
+
+html[data-theme="light"] .hero__image,
+html[data-theme="light"] .hero__image--empty {
+  background:
+    linear-gradient(
+      145deg,
+      #ffffff 0%,
+      #f1f3f6 100%
+    ) !important;
+
+  border: 1px solid #e1e4e8 !important;
+}
+
+
+/* TEXT INSIDE HERO IMAGE */
+
+html[data-theme="light"] .hero__image--empty strong {
+  color: #1c2430 !important;
+}
+
+html[data-theme="light"] .hero__image--empty .eyebrow {
+  color: #c8102e !important;
+}
+
+
+/* =========================================
+   DECORATIVE HERO CIRCLE
+========================================= */
+
+html[data-theme="light"] .hero::before {
+  border-color: rgba(200, 16, 46, 0.12) !important;
+}
+
+/* =========================================
+   FORCE CLEAN LIGHT HERO BACKGROUND
+========================================= */
+
+html[data-theme="light"] .hero {
+  background: #ffffff !important;
+  background-image:
+    radial-gradient(
+      circle at 85% 10%,
+      rgba(200, 16, 46, 0.05) 0%,
+      transparent 32%
+    ) !important;
+}
+
+
+/* Remove dark overlay if one exists */
+
+html[data-theme="light"] .hero::after {
+  background: transparent !important;
+}
+
+
+/* Keep the decorative circle clean */
+
+html[data-theme="light"] .hero::before {
+  background: transparent !important;
+  border-color: rgba(200, 16, 46, 0.12) !important;
+}
+
+/* =========================================
+   LIGHT MODE — PREMIUM FINAL POLISH
+========================================= */
+
+html[data-theme="light"] .hero {
+  background:
+    radial-gradient(
+      circle at 90% 15%,
+      rgba(200, 16, 46, 0.04) 0%,
+      transparent 28%
+    ),
+    linear-gradient(
+      180deg,
+      #ffffff 0%,
+      #fafafa 55%,
+      #f5f6f8 100%
+    ) !important;
+}
+
+
+/* RIGHT INFORMATION CARD */
+
+html[data-theme="light"] .hero__panel {
+  background: #ffffff !important;
+
+  border: 1px solid #e2e5e9 !important;
+
+  box-shadow:
+    0 18px 45px rgba(15, 23, 42, 0.10),
+    0 4px 12px rgba(15, 23, 42, 0.05) !important;
+}
+
+
+/* INNER FEATURE BOX */
+
+html[data-theme="light"] .hero__image,
+html[data-theme="light"] .hero__image--empty {
+  background: linear-gradient(
+    135deg,
+    #ffffff 0%,
+    #f4f5f7 100%
+  ) !important;
+
+  border: 1px solid #dfe3e8 !important;
+}
+
+
+/* DESCRIPTION */
+
+html[data-theme="light"] .hero p {
+  color: #586270 !important;
+}
+
+
+/* SPECIFICATION ROWS */
+
+html[data-theme="light"] .hero__panel .spec-list li {
+  border-bottom: 1px solid #e5e7eb !important;
+}
+
+
+/* SPEC LABEL */
+
+html[data-theme="light"] .hero__panel .spec-list li span:first-child {
+  color: #667085 !important;
+}
+
+
+/* SPEC VALUE */
+
+html[data-theme="light"] .hero__panel .spec-list li span:last-child {
+  color: #27303a !important;
+  font-weight: 600;
+}
+
+/* =========================================
+   LIGHT MODE NAVBAR
+========================================= */
+
+html[data-theme="light"] .nav {
+  background: #ffffff;
+}
+
+
+html[data-theme="light"] .nav__bottom {
+  border-top: 1px solid #e5e7eb;
+}
+
+
+html[data-theme="light"] .nav__brand-name {
+  color: #1a1f26;
+}
+
+
+html[data-theme="light"] .nav__search {
+  background: #ffffff;
+
+  border-color: #d9dee5;
+}
+
+
+html[data-theme="light"] .nav__search input {
+  color: #1a1f26;
+}
+
+
+html[data-theme="light"] .nav__links a {
+  color: #606974;
+}
+
+
+html[data-theme="light"] .nav__links a:hover,
+html[data-theme="light"] .nav__links a.active {
+  color: #111111;
+}
+
+
+html[data-theme="light"] .nav__shop-action {
+  background: #ffffff;
+
+  color: #252b33;
+
+  border-color: #d9dee5;
+}
+
+
+html[data-theme="light"] .theme-toggle {
+  background: #ffffff;
+
+  color: #252b33;
+
+  border-color: #d9dee5;
+}
+
+
+/* ==========================================
+   PRODUCT CARD — LIGHT MODE TEXT
+========================================== */
+
+html[data-theme="light"] .product-card-pro,
+html[data-theme="light"] .product-card-pro h3,
+html[data-theme="light"] .product-card-pro .price,
+html[data-theme="light"] .product-card-pro .product-price-area {
+  color: #17202b !important;
+}
+
+/* Old/sale price */
+html[data-theme="light"] .product-card-pro .product-old-price {
+  color: #667085 !important;
+  opacity: 1 !important;
+}
+
+/* Vehicle name */
+html[data-theme="light"] .product-card-pro .product-vehicle {
+  color: #667085 !important;
+}
+
+/* Stock text */
+html[data-theme="light"] .product-card-pro .product-stock {
+  color: #2f8f46 !important;
+}

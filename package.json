@@ -1,0 +1,9 @@
+{
+  "scripts": {
+    "dev": "vite"
+  },
+  "devDependencies": {
+    "supabase": "^2.115.0",
+    "vite": "^8.2.2"
+  }
+}
