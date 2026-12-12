@@ -901,3 +901,272 @@ html[data-theme="light"] .product-card-pro .product-vehicle {
 html[data-theme="light"] .product-card-pro .product-stock {
   color: #2f8f46 !important;
 }
+
+html[data-theme="light"] .stock-pill.is-in {
+  color: #1f7a38;
+  border-color: rgba(31, 122, 56, .28);
+  background: rgba(31, 122, 56, .09);
+}
+
+html[data-theme="light"] .stock-pill.is-low {
+  color: #a15c00;
+  border-color: rgba(161, 92, 0, .32);
+  background: rgba(244, 197, 66, .18);
+}
+
+html[data-theme="light"] .stock-pill.is-out {
+  color: #b42318;
+  border-color: rgba(180, 35, 24, .30);
+  background: rgba(229, 72, 77, .10);
+}
+
+html[data-theme="light"] .inv-alert-banner {
+  background: #fffbeb;
+  border-color: #f59e0b;
+  color: #1c2430;
+}
+
+html[data-theme="light"] #invSearch,
+html[data-theme="light"] #orderSearch {
+  background: #ffffff !important;
+  color: #1c2430 !important;
+  border-color: #dfe3e8 !important;
+}
+
+html[data-theme="light"] .order-step {
+  background: #f5f6f8;
+  color: #667085;
+  border-color: #dfe3e8;
+}
+
+html[data-theme="light"] .order-step.is-done {
+  background: #c8102e;
+  border-color: #c8102e;
+  color: #ffffff;
+}
+
+/* ==========================================
+   LIGHT THEME — EXECUTIVE RETAIL OVERRIDES
+   ========================================== */
+
+html[data-theme="light"] .sm-topbar {
+  background: #c8102e;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .nav__links > a,
+html[data-theme="light"] .nav-shop__trigger {
+  color: #334155 !important;
+}
+
+html[data-theme="light"] .nav__links > a:hover,
+html[data-theme="light"] .nav__links > a.active,
+html[data-theme="light"] .nav-shop:hover .nav-shop__trigger,
+html[data-theme="light"] .nav-shop.is-open .nav-shop__trigger {
+  color: #c8102e !important;
+}
+
+html[data-theme="light"] .nav__search #siteSearchBtn {
+  background: #c8102e;
+  color: #ffffff;
+}
+
+html[data-theme="light"] .nav__shop-action--icon,
+html[data-theme="light"] .nav__support-link,
+html[data-theme="light"] .nav__burger {
+  background: #ffffff !important;
+  color: #1e293b !important;
+  border-color: #dbe2ea !important;
+}
+
+html[data-theme="light"] .nav__support-link:hover,
+html[data-theme="light"] .nav__burger:hover {
+  border-color: #c8102e !important;
+  color: #c8102e !important;
+  background: rgba(200, 16, 46, 0.06) !important;
+}
+
+html[data-theme="light"] .sm-launch-pill {
+  color: #8f0407;
+  background: rgba(200, 16, 46, 0.08);
+  border-color: rgba(200, 16, 46, 0.25);
+}
+
+html[data-theme="light"] .sm-hero__panel,
+html[data-theme="light"] .sm-trust-strip,
+html[data-theme="light"] .sm-car-finder,
+html[data-theme="light"] .sm-faq__item {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.05);
+}
+
+html[data-theme="light"] .sm-trust-item:hover {
+  background: #f8fafc;
+}
+
+html[data-theme="light"] .sm-trust-item strong,
+html[data-theme="light"] .sm-faq__item summary,
+html[data-theme="light"] .sm-car-finder__head h2 {
+  color: #0f172a;
+}
+
+html[data-theme="light"] .sm-finder-field select {
+  background: #f8fafc;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+html[data-theme="light"] .sm-footer {
+  background: #131a27 !important;
+  border-top-color: #c8102e !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="light"] .sm-footer h4,
+html[data-theme="light"] .sm-footer__title,
+html[data-theme="light"] .sm-footer__newsletter h4 {
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .sm-footer__desc,
+html[data-theme="light"] .sm-footer__col a,
+html[data-theme="light"] .sm-footer__meta,
+html[data-theme="light"] .sm-footer__newsletter p,
+html[data-theme="light"] .sm-footer__bottom,
+html[data-theme="light"] .sm-footer__tags {
+  color: #dbe3ee !important;
+}
+
+html[data-theme="light"] .sm-footer__col a:hover {
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .pillar {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.05) !important;
+}
+
+html[data-theme="light"] .pillar h3 {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .pillar p {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .pillar a,
+html[data-theme="light"] .pillar .service-icon {
+  color: #c8102e !important;
+}
+
+html[data-theme="light"] .car-pill {
+  background: #ffffff !important;
+  color: #1e293b !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+html[data-theme="light"] .car-pill:hover,
+html[data-theme="light"] .car-pill.active {
+  background: #c8102e !important;
+  color: #ffffff !important;
+  border-color: #c8102e !important;
+}
+
+html[data-theme="light"] .shop-menu,
+html[data-theme="light"] .shop-menu__models {
+  background: #ffffff !important;
+  border: 1px solid #dfe3e8 !important;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12) !important;
+}
+
+html[data-theme="light"] .nav__links .shop-menu__all,
+html[data-theme="light"] .nav__links .shop-menu__all:hover {
+  background: #c8102e !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="light"] .nav__links .shop-menu__brand,
+html[data-theme="light"] .nav__links .shop-menu__model {
+  color: #1e293b !important;
+}
+
+html[data-theme="light"] .nav__links .shop-menu__brand:hover,
+html[data-theme="light"] .nav__links .shop-menu__model:hover {
+  background: #f8fafc !important;
+  color: #c8102e !important;
+}
+
+html[data-theme="light"] .sm-hero__showcase {
+  background: radial-gradient(circle at 90% 18%, rgba(200, 16, 46, 0.09), transparent 55%), linear-gradient(135deg, #fff5f6 0%, #f8fafc 100%) !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+html[data-theme="light"] .sm-hero__showcase strong {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .sm-hero__showcase span.sm-hero__showcase-sub {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .theme-toggle {
+  background: #ffffff !important;
+  color: #1e293b !important;
+  border-color: #dbe2ea !important;
+}
+
+/* Sub-pages: Contact Us, Services, Cart, Track Order, Admin Cards */
+html[data-theme="light"] .contact-info-card,
+html[data-theme="light"] .cat-card,
+html[data-theme="light"] .cart-list,
+html[data-theme="light"] .cart-summary,
+html[data-theme="light"] .shop-car,
+html[data-theme="light"] .kicker-btn,
+html[data-theme="light"] .panel,
+html[data-theme="light"] .toast {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #0f172a !important;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.05) !important;
+}
+
+html[data-theme="light"] .contact-info-card h3,
+html[data-theme="light"] .cat-card h3,
+html[data-theme="light"] .cart-summary h3,
+html[data-theme="light"] .cart-summary__row strong,
+html[data-theme="light"] .cart-summary__total,
+html[data-theme="light"] .panel h2,
+html[data-theme="light"] .panel h3,
+html[data-theme="light"] .kicker-btn h3,
+html[data-theme="light"] .shop-car strong {
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] .contact-info-card .row {
+  border-top: 1px solid #e2e8f0 !important;
+  color: #334155 !important;
+}
+
+html[data-theme="light"] .cat-card p,
+html[data-theme="light"] .kicker-btn p,
+html[data-theme="light"] .cart-summary__row {
+  color: #475569 !important;
+}
+
+html[data-theme="light"] .social-row a {
+  background: #f8fafc !important;
+  border: 1px solid #cbd5e1 !important;
+  color: #1e293b !important;
+}
+
+html[data-theme="light"] .social-row a:hover {
+  border-color: #c8102e !important;
+  color: #c8102e !important;
+  background: rgba(200, 16, 46, 0.06) !important;
+}
+
+html[data-theme="light"] .cart-item {
+  border-bottom: 1px solid #e2e8f0 !important;
+}

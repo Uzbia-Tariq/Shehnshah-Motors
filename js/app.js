@@ -1,18 +1,14 @@
 
 /* =========================================================
    SHEHSHAH MOTORS — single-file site (public + admin panel)
-   Data persists via window.storage (shared across visitors).
    ========================================================= */
-
-// SECURITY NOTE: Client-side admin password removed. Production authentication will be added with Supabase Auth.
 
 const supabaseClient = window.supabaseClient;
 
-const DEMO_ADMIN_EMAIL = "admin@shehshahmotors.com";
-const DEMO_ADMIN_PASSWORD = "admin123";
-
 const state = {
   route: "home",
+  user: null,
+  userRole: null,       // 'admin' | 'staff' | null (verified from Supabase profiles)
   isAdmin: false,
   navOpen: false,
   searchQuery: "",
@@ -31,8 +27,21 @@ const state = {
   // services page state
   svcTab: null,          // 'ppf' | 'mods'
   svcModCategory: null,
+  // checkout & order tracking state
+  lastOrderReceipt: null,
+  trackedOrder: null,
+  trackOrderError: "",
+  checkoutSubmitting: false,
   // admin state
-  adminSection: "dashboard", // dashboard | products | services | messages | content | media | seo | settings
+  adminSection: "dashboard", // dashboard | orders | inventory | products | services | messages | content | media | seo | settings
+  orderStatusFilter: "all",
+  orderSearch: "",
+  selectedOrderId: null,
+  invTab: "stock",           // stock | movements | po | suppliers
+  invFilter: "all",          // all | low | out | untracked
+  invSearch: "",
+  adjustingProductId: null,
+  editingSupplierId: null,
   contentTab: "global",
   mediaFilter: "all",
   mediaSearch: "",
@@ -48,9 +57,22 @@ let DB = {
   media:[],
   meta:{cars:[],carBrands:[],modCategories:[]},
   products:[],
+  orders:[],
+  suppliers:[],
+  inventoryMovements:[],
+  purchaseOrders:[],
   modifications:[],
   ppfEntries:[],
   messages:[],
+  staffProfiles:[],
+  seoSettings:{
+    siteTitle:"Shehnshah Motors — Genuine Auto Parts, PPF & Custom Builds",
+    defaultDescription:"Genuine car accessories, paint protection film (PPF), and vehicle modifications matched to your exact make and model.",
+    keywords:"car accessories, genuine auto parts, paint protection film, PPF, custom car modifications, Shehnshah Motors",
+    ogImage:"",
+    robots:"index, follow",
+    canonicalBase:""
+  },
   siteContent:{
     backgrounds:{
       home:"",
@@ -60,17 +82,17 @@ let DB = {
       contact:""
     },
     global:{
-      brand:"Shehshah Motors",
+      brand:"Shehnshah Motors",
       navHome:"Home", navProducts:"Products", navServices:"Services", navAbout:"About Us", navContact:"Contact Us",
-      footerCopyright:"Shehshah Motors. All rights reserved.",
+      footerCopyright:"Shehnshah Motors. All rights reserved.",
       staffLogin:"Staff Login"
     },
     home:{
-      eyebrow:"Genuine Parts · PPF · Custom Builds",
-      title:"Built for the road. Finished with precision.",
-      description:"Shehshah Motors is your one-stop shop for genuine auto parts, paint protection film and custom modifications — matched precisely to your car's make and model.",
-      primaryCta:"Browse Products",
-      secondaryCta:"Explore Services",
+      eyebrow:"Verified Fitments · PPF Studio · Custom Builds",
+      title:"Upgrade Every Drive.\nAccessories Built for Your Car.",
+      description:"Shop genuine exterior and interior parts, Paint Protection Film (PPF), and custom automotive modifications engineered to match your exact vehicle make and model.",
+      primaryCta:"Shop Accessories",
+      secondaryCta:"Explore PPF & Services",
       whyTitle:"Why riders choose us",
       whatEyebrow:"What we do",
       whatTitle:"Three ways we take care of your car",
@@ -188,82 +210,7 @@ async function dbSet(key, value) {
 }
 async function loadAll() {
 
-  /* Load local website data */
-  const results = await Promise.allSettled([
-    dbGet("meta"),
-    dbGet("modifications"),
-    dbGet("ppfEntries"),
-    dbGet("messages"),
-    dbGet("siteContent"),
-    dbGet("media")
-  ]);
-
-  const [
-    metaResult,
-    modificationsResult,
-    ppfResult,
-    messagesResult,
-    siteContentResult,
-    mediaResult
-  ] = results;
-
-  const meta =
-    metaResult.status === "fulfilled"
-      ? metaResult.value
-      : null;
-
-  const modifications =
-    modificationsResult.status === "fulfilled"
-      ? modificationsResult.value
-      : [];
-
-  const ppfEntries =
-    ppfResult.status === "fulfilled"
-      ? ppfResult.value
-      : [];
-
-  const messages =
-    messagesResult.status === "fulfilled"
-      ? messagesResult.value
-      : [];
-
-  const siteContent =
-    siteContentResult.status === "fulfilled"
-      ? siteContentResult.value
-      : null;
-
-  const media =
-    mediaResult.status === "fulfilled"
-      ? mediaResult.value
-      : [];
-
-  DB.meta = meta || {
-    cars: [],
-    carBrands: [],
-    modCategories: []
-  };
-
-  if (!Array.isArray(DB.meta.cars)) {
-    DB.meta.cars = [];
-  }
-
-  if (!Array.isArray(DB.meta.carBrands)) {
-    DB.meta.carBrands = [];
-  }
-
-  if (!Array.isArray(DB.meta.modCategories)) {
-    DB.meta.modCategories = [];
-  }
-
-
-  /* Default values */
-  DB.modifications = modifications || [];
-  DB.ppfEntries = ppfEntries || [];
-  DB.messages = messages || [];
-  DB.media = media || [];
-
-
-  /* Load products from Supabase */
+  /* Load products, vehicles, categories, services, CMS & media from Supabase */
   try {
 
     if (!supabaseClient) {
@@ -271,65 +218,65 @@ async function loadAll() {
     }
 
     const [
-  productsResult,
-  brandsResult,
-  modelsResult,
-  fitmentsResult,
-  categoriesResult
-] = await Promise.all([
-
-  supabaseClient
-    .from("products")
-    .select("*")
-    .order("created_at", {
-      ascending: false
-    }),
-
-  supabaseClient
-    .from("vehicle_brands")
-    .select("*")
-    .order("name"),
-
-  supabaseClient
-    .from("vehicle_models")
-    .select("*")
-    .order("name"),
-
-  supabaseClient
-  .from("product_fitments")
-  .select("*"),
-
-supabaseClient
-  .from("categories")
-  .select("id, name")
-]);
+      productsResult,
+      brandsResult,
+      modelsResult,
+      fitmentsResult,
+      categoriesResult,
+      svcCatsResult,
+      servicesResult,
+      siteSettingsResult,
+      seoSettingsResult,
+      mediaResult
+    ] = await Promise.all([
+      supabaseClient.from("products").select("*").order("created_at", { ascending: false }),
+      supabaseClient.from("vehicle_brands").select("*").order("name"),
+      supabaseClient.from("vehicle_models").select("*").order("name"),
+      supabaseClient.from("product_fitments").select("*"),
+      supabaseClient.from("categories").select("id, name"),
+      supabaseClient.from("service_categories").select("*").order("sort_order"),
+      supabaseClient.from("services").select("*").order("sort_order"),
+      supabaseClient.from("site_settings").select("value").eq("key", "site_content").maybeSingle(),
+      supabaseClient.from("site_settings").select("value").eq("key", "seo_settings").maybeSingle(),
+      supabaseClient.from("media").select("*").order("created_at", { ascending: false })
+    ]);
 
     if (productsResult.error) {
-  console.error("Failed to load products:", productsResult.error);
-  DB.products = [];
-} else {
+      console.error("Failed to load products:", productsResult.error);
+      DB.products = [];
+    } else {
+      const brands = brandsResult.data || [];
+      const models = modelsResult.data || [];
+      const fitments = fitmentsResult.data || [];
+      const categories = categoriesResult.data || [];
 
-  const brands = brandsResult.data || [];
-  const models = modelsResult.data || [];
-  const fitments = fitmentsResult.data || [];
-  const categories = categoriesResult.data || [];
+      DB.vehicleBrands = brands;
+      DB.vehicleModels = models;
 
-  DB.vehicleBrands = brands;
-
-DB.vehicleModels = models;
-
-  DB.products = (productsResult.data || []).map(p => ({
+      DB.products = (productsResult.data || []).map(p => ({
         id: p.id,
         name: p.name || "",
         description: p.description || "",
         price: Number(p.price || 0),
         oldPrice: Number(p.old_price || 0),
+        costPrice:
+          p.cost_price === null || p.cost_price === undefined || p.cost_price === ""
+            ? null
+            : Number(p.cost_price),
         stock:
-  p.stock === null ||
-  p.stock === undefined ||
-  p.stock === ""
-    ? null
-    : Number(p.stock),
+          p.stock === null ||
+          p.stock === undefined ||
+          p.stock === ""
+            ? null
+            : Number(p.stock),
+        lowStockThreshold:
+          p.low_stock_threshold === null || p.low_stock_threshold === undefined
+            ? 5
+            : Number(p.low_stock_threshold),
+        warehouseBin: p.warehouse_bin || "",
+        barcode: p.barcode || "",
+        unit: p.unit || "pcs",
+        supplierId: p.supplier_id || "",
         brand: p.brand || "",
         sku: p.sku || "",
         badge: p.badge || "",
@@ -337,94 +284,162 @@ DB.vehicleModels = models;
         allVehicles: false,
         car: "",
         vehicleBrands: fitments
-  .filter(f => f.product_id === p.id)
-  .map(f => f.vehicle_brand_id),
-
-vehicleModels: fitments
-  .filter(f => f.product_id === p.id)
-  .map(f => f.vehicle_model_id),
-
-vehicleFitments: fitments
-  .filter(f => f.product_id === p.id)
-  .map(f => {
-
-    const brand = brands.find(
-      b => b.id === f.vehicle_brand_id
-    );
-
-    const model = models.find(
-      m => m.id === f.vehicle_model_id
-    );
-
-    return {
-      vehicle_brand_id: f.vehicle_brand_id,
-      vehicle_model_id: f.vehicle_model_id,
-
-      brand: brand ? brand.name : "",
-      model: model ? model.name : ""
-    };
-  }),
+          .filter(f => f.product_id === p.id)
+          .map(f => f.vehicle_brand_id),
+        vehicleModels: fitments
+          .filter(f => f.product_id === p.id)
+          .map(f => f.vehicle_model_id),
+        vehicleFitments: fitments
+          .filter(f => f.product_id === p.id)
+          .map(f => {
+            const brand = brands.find(b => b.id === f.vehicle_brand_id);
+            const model = models.find(m => m.id === f.vehicle_model_id);
+            return {
+              vehicle_brand_id: f.vehicle_brand_id,
+              vehicle_model_id: f.vehicle_model_id,
+              brand: brand ? brand.name : "",
+              model: model ? model.name : ""
+            };
+          }),
         category: categories.find(c => c.id === p.category_id)?.name || "",
         image: p.image_url || ""
       }));
+    }
 
+    /* Map Supabase service_categories & services -> DB.ppfEntries + DB.modifications */
+    const svcCats = svcCatsResult?.data || [];
+    const svcRows = servicesResult?.data || [];
+    DB.serviceCategories = svcCats;
+    const ppfCat = svcCats.find(c => c.slug === "ppf" || String(c.name || "").toUpperCase() === "PPF");
+
+    DB.ppfEntries = svcRows
+      .filter(s => ppfCat && s.category_id === ppfCat.id)
+      .map(s => ({
+        id: s.id,
+        car: s.name || "",
+        details: s.description || "",
+        image: s.image_url || ""
+      }));
+
+    DB.modifications = svcRows
+      .filter(s => !ppfCat || s.category_id !== ppfCat.id)
+      .map(s => {
+        const cat = svcCats.find(c => c.id === s.category_id);
+        return {
+          id: s.id,
+          name: s.name || "",
+          price: Number(s.price || 0),
+          category: cat ? cat.name : "Custom",
+          image: s.image_url || ""
+        };
+      });
+
+    DB.meta = {
+      cars: [...new Set([
+        ...DB.ppfEntries.map(p => p.car).filter(Boolean),
+        ...(DB.vehicleModels || []).map(m => m.name).filter(Boolean)
+      ])],
+      carBrands: [],
+      modCategories: [...new Set([
+        ...svcCats.filter(c => !ppfCat || c.id !== ppfCat.id).map(c => c.name),
+        ...DB.modifications.map(m => m.category).filter(Boolean)
+      ])]
+    };
+
+    /* Map Supabase media -> DB.media */
+    DB.media = (mediaResult?.data || []).map(m => ({
+      id: m.id,
+      name: m.name || "Untitled",
+      category: m.folder || "general",
+      type: m.file_type || "image",
+      url: m.url || "",
+      path: m.public_id || "",
+      createdAt: m.created_at
+    }));
+
+    /* Merge Supabase CMS settings -> DB.siteContent */
+    const siteContent = siteSettingsResult?.data?.value || null;
+    if (siteContent && typeof siteContent === "object") {
+      DB.siteContent = {
+        backgrounds: { ...DB.siteContent.backgrounds, ...(siteContent.backgrounds || {}) },
+        global: { ...DB.siteContent.global, ...(siteContent.global || {}) },
+        home: { ...DB.siteContent.home, ...(siteContent.home || {}) },
+        products: { ...DB.siteContent.products, ...(siteContent.products || {}) },
+        services: { ...DB.siteContent.services, ...(siteContent.services || {}) },
+        about: { ...DB.siteContent.about, ...(siteContent.about || {}) },
+        contact: { ...DB.siteContent.contact, ...(siteContent.contact || {}) }
+      };
+    }
+
+    const seoContent = seoSettingsResult?.data?.value || null;
+    if (seoContent && typeof seoContent === "object") {
+      DB.seoSettings = {
+        ...DB.seoSettings,
+        ...seoContent
+      };
     }
 
   } catch (error) {
 
-    console.error("Supabase product loading error:", error);
+    console.error("Supabase data loading error:", error);
 
     DB.products = [];
 
   }
 
-
-  /* Load website content */
-  if (siteContent) {
-
-    DB.siteContent = {
-      backgrounds: {
-        ...DB.siteContent.backgrounds,
-        ...(siteContent.backgrounds || {})
-      },
-
-      global: {
-        ...DB.siteContent.global,
-        ...(siteContent.global || {})
-      },
-
-      home: {
-        ...DB.siteContent.home,
-        ...(siteContent.home || {})
-      },
-
-      products: {
-        ...DB.siteContent.products,
-        ...(siteContent.products || {})
-      },
-
-      services: {
-        ...DB.siteContent.services,
-        ...(siteContent.services || {})
-      },
-
-      about: {
-        ...DB.siteContent.about,
-        ...(siteContent.about || {})
-      },
-
-      contact: {
-        ...DB.siteContent.contact,
-        ...(siteContent.contact || {})
-      }
-    };
-
+  if (typeof isAuthorizedStaff === "function" && isAuthorizedStaff()) {
+    await loadInventoryOpsData();
   }
 
 }
+async function loadInventoryOpsData() {
+  if (!supabaseClient || !isAuthorizedStaff()) {
+    DB.orders = [];
+    DB.suppliers = [];
+    DB.inventoryMovements = [];
+    DB.purchaseOrders = [];
+    DB.messages = [];
+    DB.staffProfiles = [];
+    return;
+  }
+  try {
+    const isAdmin = state.userRole === "admin";
+    const [ordRes, supRes, movRes, enqRes, poRes, profRes] = await Promise.all([
+      supabaseClient.from("orders").select("*, order_items(*)").order("created_at", { ascending: false }).limit(120),
+      supabaseClient.from("suppliers").select("*").order("name"),
+      supabaseClient.from("inventory_movements").select("*").order("created_at", { ascending: false }).limit(120),
+      supabaseClient.from("enquiries").select("*").order("created_at", { ascending: false }).limit(200),
+      isAdmin
+        ? supabaseClient.from("purchase_orders").select("*, purchase_order_items(*)").order("created_at", { ascending: false }).limit(50)
+        : Promise.resolve({ data: [], error: null }),
+      isAdmin
+        ? supabaseClient.from("profiles").select("id, email, full_name, phone, role, is_active, created_at").order("created_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null })
+    ]);
+    DB.orders = ordRes.error ? [] : (ordRes.data || []);
+    DB.suppliers = supRes.error ? [] : (supRes.data || []);
+    DB.inventoryMovements = movRes.error ? [] : (movRes.data || []);
+    DB.messages = enqRes.error ? [] : (enqRes.data || []).map(e => ({
+      id: e.id,
+      name: e.name,
+      contact: [e.phone, e.email].filter(Boolean).join(" / ") || "—",
+      message: e.message,
+      status: e.status || "new",
+      date: e.created_at
+    }));
+    DB.purchaseOrders = poRes.error ? [] : (poRes.data || []);
+    DB.staffProfiles = profRes.error ? [] : (profRes.data || []);
+  } catch (err) {
+    console.error("Inventory/order ops data load error:", err);
+  }
+}
+
 async function saveMeta(){ await dbSet("meta", DB.meta); }
-async function saveProducts(){
-  for(const product of DB.products){
+async function saveProducts(targetProductId = null){
+  const list = targetProductId
+    ? DB.products.filter(p => p.id === targetProductId)
+    : DB.products;
+  for(const product of list){
 
     if(!crypto.randomUUID) throw new Error("UUID support is required.");
 
@@ -489,12 +504,28 @@ if(product.category){
       brand: String(product.brand || "").trim() || null,
       price: Number(product.price || 0),
       old_price: Number(product.oldPrice || 0) || null,
+      cost_price:
+        product.costPrice === null ||
+        product.costPrice === undefined ||
+        product.costPrice === ""
+          ? null
+          : Number(product.costPrice),
       stock:
-  product.stock === null ||
-  product.stock === undefined ||
-  product.stock === ""
-    ? null
-    : Number(product.stock),
+        product.stock === null ||
+        product.stock === undefined ||
+        product.stock === ""
+          ? null
+          : Number(product.stock),
+      low_stock_threshold:
+        product.lowStockThreshold === null ||
+        product.lowStockThreshold === undefined ||
+        product.lowStockThreshold === ""
+          ? 5
+          : Number(product.lowStockThreshold),
+      warehouse_bin: String(product.warehouseBin || "").trim() || null,
+      barcode: String(product.barcode || "").trim() || null,
+      unit: String(product.unit || "pcs").trim() || "pcs",
+      supplier_id: String(product.supplierId || "").trim() || null,
       image_url: product.image || null,
       badge: String(product.badge || "").trim() || null,
       is_featured: product.featured === true,
@@ -610,11 +641,84 @@ if(product.category){
     }
   }
 }
-async function saveMods(){ await dbSet("modifications", DB.modifications); }
-async function savePpf(){ await dbSet("ppfEntries", DB.ppfEntries); }
-async function saveMessages(){ await dbSet("messages", DB.messages); }
-async function saveSiteContent(){ await dbSet("siteContent", DB.siteContent); }
-async function saveMedia(){ await dbSet("media", DB.media); }
+async function saveSiteContent(){
+  const { error } = await supabaseClient
+    .from("site_settings")
+    .upsert({
+      key: "site_content",
+      value: DB.siteContent,
+      updated_at: new Date().toISOString()
+    });
+  if (error) {
+    showToast("Could not save website content: " + error.message, true);
+    throw error;
+  }
+}
+async function saveSeoSettings(){
+  const { error } = await supabaseClient
+    .from("site_settings")
+    .upsert({
+      key: "seo_settings",
+      value: DB.seoSettings,
+      updated_at: new Date().toISOString()
+    });
+  if (error) {
+    showToast("Could not save SEO settings: " + error.message, true);
+    throw error;
+  }
+}
+function escapeCsvCell(v) {
+  return `"${String(v ?? "").replace(/"/g, '""')}"`;
+}
+function downloadTextFile(filename, content, mimeType = "text/plain;charset=utf-8;") {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+async function uploadStorageFile(file, folder = "media") {
+  if (!file || !file.size) return { url: "", path: "" };
+  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const filePath = `${folder}/${folder}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext || "jpg"}`;
+  const { error: uploadError } = await supabaseClient.storage
+    .from("product-images")
+    .upload(filePath, file, { cacheControl: "3600", upsert: false });
+  if (uploadError) throw uploadError;
+  const { data } = supabaseClient.storage.from("product-images").getPublicUrl(filePath);
+  return { url: data.publicUrl, path: filePath };
+}
+async function deleteStorageFile(urlOrPath) {
+  if (!urlOrPath) return;
+  let path = urlOrPath;
+  const marker = "/product-images/";
+  const idx = path.indexOf(marker);
+  if (idx !== -1) path = decodeURIComponent(path.substring(idx + marker.length).split("?")[0]);
+  if (!path || path.startsWith("data:") || path.startsWith("http")) return;
+  await supabaseClient.storage.from("product-images").remove([path]);
+}
+async function ensureServiceCategory(name, slugOverride = null) {
+  const cleanName = String(name || "").trim();
+  const slug = slugOverride || cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "service";
+  const { data: existing, error: selErr } = await supabaseClient
+    .from("service_categories")
+    .select("*")
+    .or(`slug.eq.${slug},name.ilike.${cleanName}`)
+    .maybeSingle();
+  if (selErr) throw selErr;
+  if (existing) return existing;
+  const { data: created, error: insErr } = await supabaseClient
+    .from("service_categories")
+    .insert({ name: cleanName, slug, is_active: true })
+    .select()
+    .single();
+  if (insErr) throw insErr;
+  return created;
+}
 
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
 
@@ -780,6 +884,11 @@ function addToCart(id, qty = 1) {
     return;
   }
 
+  if (!p.price || Number(p.price) <= 0) {
+    showToast("Price is upon request for this product. Contact us for a quote.", true);
+    return;
+  }
+
   /* Only block when stock is explicitly 0 */
   if (
     p.stock !== null &&
@@ -855,10 +964,21 @@ function go(route, extra){
   render();
 }
 window.addEventListener("hashchange", ()=>{
-  const r = location.hash.replace("#","") || "home";
-  state.route = r;
+  applyHashRoute(location.hash);
   render();
 });
+function applyHashRoute(hashStr) {
+  const r = String(hashStr || "").replace("#", "") || "home";
+  if (r.startsWith("product-")) {
+    const pid = r.slice(8);
+    if (pid) {
+      state.selectedProductId = pid;
+      state.route = "product-detail";
+      return;
+    }
+  }
+  state.route = r;
+}
 
 /* ---------------- nav / footer ---------------- */
 function productVehicleBrands(p){
@@ -917,72 +1037,92 @@ function navShopMenuHtml(){
   return `<div class="nav-shop"><a href="javascript:void(0)" class="nav-shop__trigger" data-action="shop-menu-focus">Shop by Car <span class="nav-shop__chevron">⌄</span></a><div class="shop-menu"><a href="javascript:void(0)" class="shop-menu__all" data-action="prod-all">All Car Products <span>→</span></a><div class="shop-menu__list">${brands.length?brands.map(b=>`<div class="shop-menu__brand-wrap"><a href="javascript:void(0)" class="shop-menu__brand" data-action="shop-brand" data-brand="${escAttr(b.name)}">${esc(b.name)} <span>›</span></a><div class="shop-menu__models">${b.models.length?b.models.sort((x,y)=>x.localeCompare(y)).map(m=>`<a href="javascript:void(0)" class="shop-menu__model" data-action="prod-pick-model" data-brand="${escAttr(b.name)}" data-model="${escAttr(m)}">${esc(m)}</a>`).join(''):'<div class="shop-menu__empty">No models added yet.</div>'}</div></div>`).join(''):'<div class="shop-menu__empty">No vehicle brands have been added yet. Add them from Admin → Products.</div>'}</div></div></div>`;
 }
 function navHtml(){
-  return `<header class="nav">
+  const r = state.route || "home";
+  const favCount = favoriteCount();
+  const cCount = cartCount();
+  const catFilter = r === "products" ? (state.productCategoryFilter || "all") : "";
+  const announcementItems = [
+    "Official Full Launch — January 2027 · Shehnshah Motors",
+    "Genuine Auto Parts, PPF & Custom Automotive Builds",
+    "Model-Verified Fitments Across Pakistan",
+    "Nationwide Delivery & Live 24/7 Order Tracking"
+  ];
 
-    <!-- TOP ROW -->
+  return `
+  <div class="sm-topbar" role="region" aria-label="Store announcements">
+    <div class="sm-topbar__track">
+      ${[...announcementItems, ...announcementItems].map(txt => `<span class="sm-topbar__item">${esc(txt)}</span>`).join("")}
+    </div>
+  </div>
+  <header class="nav ${state.navOpen ? "is-mobile-open" : ""}">
+
+    <!-- TOP UTILITY ROW -->
     <div class="nav__top">
+      <a href="#home" data-action="go" data-route="home" class="nav__brand">
+        <img
+          src="./images/logo.png"
+          class="nav__logo-img"
+          alt="Shehnshah Motors Logo"
+        >
+        <span class="nav__brand-name">${esc(DB.siteContent.global.brand || "Shehnshah Motors")}</span>
+      </a>
 
-      <a href="#home" class="nav__brand">
-
-  <img 
-    src="./images/logo.png" 
-    class="nav__logo-img" 
-    alt="Shehshah Motors Logo"
-  >
-
-  <span class="nav__brand-name">SHEHSHAH MOTORS</span>
-
-</a>
-
-      <!-- LONG SEARCH BAR -->
+      <!-- INTEGRATED SEARCH BAR -->
       <div class="nav__search">
         <input
           type="text"
-          id="searchInput"
-          placeholder="Search products, services and cars..."
+          id="siteSearch"
+          value="${escAttr(state.searchQuery || "")}"
+          placeholder="Search our store — parts, SKUs, PPF or car models..."
+          autocomplete="off"
         >
-        <button type="button" aria-label="Search">⌕</button>
+        <button type="button" id="siteSearchBtn" data-action="focus-search" aria-label="Search store">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
+        <div class="search-results" id="searchResults"></div>
       </div>
 
-      <!-- FAVORITES + CART -->
+      <!-- UTILITY ICONS -->
       <div class="nav__actions">
-
-        <button class="nav__shop-action" id="favoritesBtn">
-          ♡ FAVORITES
-          <span class="badge" id="favoritesCount">0</span>
+        <button class="nav__shop-action nav__shop-action--icon" type="button" data-action="go" data-route="${isAuthorizedStaff() ? "admin" : "admin-login"}" aria-label="${isAuthorizedStaff() ? "Admin Dashboard" : "Staff Login"}" title="${isAuthorizedStaff() ? "Admin Portal" : "Staff Login"}">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span class="nav__action-label">${isAuthorizedStaff() ? "Portal" : "Staff"}</span>
         </button>
 
-        <button class="nav__shop-action" id="cartBtn">
-          🛒 CART
-          <span class="badge" id="cartCount">0</span>
+        <button class="nav__shop-action nav__shop-action--icon" type="button" id="favoritesBtn" data-action="go" data-route="favorites" aria-label="Favorites" title="Favorites">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+          <span class="badge" id="favoritesCount">${favCount}</span>
         </button>
 
+        <button class="nav__shop-action nav__shop-action--icon" type="button" id="cartBtn" data-action="go" data-route="cart" aria-label="Shopping Cart" title="Cart">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+          <span class="badge" id="cartCount">${cCount}</span>
+        </button>
+
+        <button class="nav__burger" type="button" data-action="toggle-mobile-nav" aria-label="Toggle Menu" aria-expanded="${state.navOpen ? "true" : "false"}">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
       </div>
-
     </div>
 
-    <!-- BOTTOM ROW -->
+    <!-- SECOND ROW NAVIGATION STRIP -->
     <div class="nav__bottom">
-
-      <nav class="nav__links">
-
-        <a href="#home" class="active">HOME</a>
-        <a href="#services">SERVICES</a>
-        <a href="#about">ABOUT US</a>
+      <nav class="nav__links" aria-label="Main Navigation">
+        <a href="#home" data-action="go" data-route="home" class="${r === "home" ? "active" : ""}">${esc(DB.siteContent.global.navHome || "Home")}</a>
         ${navShopMenuHtml()}
-
+        <a href="#products" data-action="prod-pick-cat" data-cat="Exterior" class="${catFilter === "Exterior" ? "active" : ""}">Exterior</a>
+        <a href="#products" data-action="prod-pick-cat" data-cat="Interior" class="${catFilter === "Interior" ? "active" : ""}">Interior</a>
+        <a href="#products" data-action="prod-all" class="${r === "products" && (!catFilter || catFilter === "all") ? "active" : ""}">${esc(DB.siteContent.global.navProducts || "All Products")}</a>
+        <a href="#services" data-action="go" data-route="services" class="${r === "services" ? "active" : ""}">${esc(DB.siteContent.global.navServices || "PPF & Services")}</a>
+        <a href="#track-order" data-action="go" data-route="track-order" class="${r === "track-order" ? "active" : ""}">Track Order</a>
+        <a href="#about" data-action="go" data-route="about" class="${r === "about" ? "active" : ""}">${esc(DB.siteContent.global.navAbout || "About Us")}</a>
+        <a href="#contact" data-action="go" data-route="contact" class="${r === "contact" ? "active" : ""}">${esc(DB.siteContent.global.navContact || "Contact Us")}</a>
       </nav>
 
-      <!-- LIGHT / DARK -->
-     <button
-  class="theme-toggle"
-  type="button"
-  onclick="toggleTheme()"
->
-  <span class="theme-icon">☀</span>
-  <span class="theme-text">LIGHT</span>
-</button>
-
+      <a href="#contact" data-action="go" data-route="contact" class="nav__support-link">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+        <span>Support</span>
+      </a>
     </div>
 
   </header>`;
@@ -997,13 +1137,15 @@ function getSearchResults(query){
     {route:"products", type:"Page", title:"Products", meta:"Browse vehicle parts and accessories", text:"products parts exterior interior car vehicle accessories"},
     {route:"services", type:"Page", title:"Services", meta:"PPF and modifications", text:"services ppf paint protection film modifications styling performance"},
     {route:"about", type:"Page", title:"About Us", meta:"The workshop behind Shehshah Motors", text:"about workshop team mission coverage promise"},
-    {route:"contact", type:"Page", title:"Contact Us", meta:"Get in touch with Shehshah Motors", text:"contact phone email message location opening hours"}
+    {route:"contact", type:"Page", title:"Contact Us", meta:"Get in touch with Shehshah Motors", text:"contact phone email message location opening hours"},
+    {route:"track-order", type:"Page", title:"Track Order", meta:"Check live status of your Shehshah Motors order", text:"track order status shipping invoice number"}
   ];
   pages.forEach(x=>{ if((x.title+" "+x.meta+" "+x.text).toLowerCase().includes(q)) results.push({...x, action:"page"}); });
 
   DB.products.forEach(p=>{
-    const hay = [p.name,p.description,p.car,p.category,"product","parts"].join(" ").toLowerCase();
-    if(hay.includes(q)) results.push({type:"Product", title:p.name, meta:`${p.car==='ALL'?'All Vehicles':p.car} · ${p.category} · ${money(p.price)}`, action:"product", car:p.car, category:p.category});
+    const fits = productVehicleFitments(p).map(f=>`${f.brand} ${f.model}`).join(" ");
+    const hay = [p.name,p.description,p.brand,p.sku,p.car,fits,p.category,"product","parts"].join(" ").toLowerCase();
+    if(hay.includes(q)) results.push({type:"Product", id:p.id, title:p.name, meta:`${p.brand || (p.allVehicles?'All Vehicles':fits) || 'Auto Part'} · ${p.category} · ${Number(p.price) > 0 ? money(p.price) : "Price on Request"}`, action:"product", car:p.car, category:p.category});
   });
   DB.modifications.forEach(m=>{
     const hay = [m.name,m.category,"modification","service"].join(" ").toLowerCase();
@@ -1035,12 +1177,63 @@ function renderSearchResults(){
 }
 
 function footerHtml(){
+  const c = DB.siteContent.contact || {};
+  const g = DB.siteContent.global || {};
   return `
-  <div class="stripe stripe--thin"></div>
-  <footer>
-    <div class="wrap foot-row">
-      <small>© ${new Date().getFullYear()} ${esc(DB.siteContent.global.footerCopyright)}</small>
-      <a href="javascript:void(0)" data-action="go" data-route="${state.isAdmin?'admin':'admin-login'}" class="foot-admin-link">${esc(DB.siteContent.global.staffLogin)}</a>
+  <footer class="sm-footer">
+    <div class="wrap sm-footer__grid">
+      <div class="sm-footer__brand">
+        <div class="sm-footer__logo-row">
+          <img src="./images/logo.png" alt="Shehnshah Motors" class="sm-footer__logo">
+          <span class="sm-footer__title">${esc(g.brand || "Shehnshah Motors")}</span>
+        </div>
+        <p class="sm-footer__desc">
+          Genuine auto parts, paint protection film (PPF), and precision automotive builds — verified by exact car make and model.
+        </p>
+        <div class="sm-footer__tags">Car Accessories · PPF &amp; Detailing · Custom Builds</div>
+      </div>
+
+      <div class="sm-footer__col">
+        <h4>Quick Links</h4>
+        <a href="#home" data-action="go" data-route="home">Home</a>
+        <a href="#products" data-action="prod-all">All Car Accessories</a>
+        <a href="#services" data-action="go" data-route="services">PPF &amp; Modifications</a>
+        <a href="#track-order" data-action="go" data-route="track-order">Track Order</a>
+      </div>
+
+      <div class="sm-footer__col">
+        <h4>Customer Care</h4>
+        <a href="#about" data-action="go" data-route="about">About Us</a>
+        <a href="#contact" data-action="go" data-route="contact">Contact &amp; Support</a>
+        <a href="#favorites" data-action="go" data-route="favorites">Saved Favorites</a>
+        <a href="#cart" data-action="go" data-route="cart">Shopping Cart</a>
+        <a href="javascript:void(0)" data-action="go" data-route="${isAuthorizedStaff() ? "admin" : "admin-login"}">${esc(g.staffLogin || "Staff Portal")}</a>
+      </div>
+
+      <div class="sm-footer__col">
+        <h4>Visit / Contact</h4>
+        ${c.address ? `<div class="sm-footer__meta">${esc(c.address)}</div>` : `<div class="sm-footer__meta">Pakistan · Nationwide Delivery</div>`}
+        ${c.hours ? `<div class="sm-footer__meta">${esc(c.hours)}</div>` : ""}
+        ${c.phone ? `<a href="tel:${escAttr(c.phone)}">${esc(c.phone)}</a>` : ""}
+        ${c.email ? `<a href="mailto:${escAttr(c.email)}">${esc(c.email)}</a>` : ""}
+        ${c.whatsapp ? `<a href="${escAttr(c.whatsapp)}" target="_blank" rel="noopener">Chat on WhatsApp →</a>` : `<a href="#contact" data-action="go" data-route="contact">Get in Touch →</a>`}
+      </div>
+    </div>
+
+    <div class="wrap sm-footer__newsletter">
+      <div>
+        <h4>Get updates on new arrivals and special offers</h4>
+        <p>Product launches, model fitments, and exclusive workshop promos.</p>
+      </div>
+      <form data-form="newsletter-subscribe" class="sm-footer__news-form">
+        <input type="email" name="email" placeholder="Enter your email address" required aria-label="Email address for updates">
+        <button type="submit" class="btn btn--primary">Subscribe</button>
+      </form>
+    </div>
+
+    <div class="wrap sm-footer__bottom">
+      <small>© ${new Date().getFullYear()} ${esc(g.footerCopyright || "Shehnshah Motors. All rights reserved.")}</small>
+      <small>Model-Matched Parts · Live Inventory · Secured Checkout</small>
     </div>
   </footer>`;
 }
@@ -1058,61 +1251,203 @@ function pageBgStyle(page, extra=""){
 
 function homeHtml(){
   const cars = DB.meta.cars || [];
+  const brands = vehicleBrandCatalog();
   const featured = DB.products.filter(p=>p.featured).slice(0,8);
   const productPool = featured.length ? featured : DB.products.slice(0,8);
+  const h = DB.siteContent.home;
+  const inv = inventoryMetrics();
+
   return `
   ${navHtml()}
   <main class="page-transition">
-  <section class="hero page-with-bg page-bg-home" ${pageBgStyle("home")}>
-    <div class="wrap hero__grid">
-      <div>
-        <span class="eyebrow">${esc(DB.siteContent.home.eyebrow)}</span>
-        <h1>${esc(DB.siteContent.home.title).replace(/\n/g,"<br>")}</h1>
-        <p style="max-width:650px;font-size:1.08rem;margin-top:22px;">${esc(DB.siteContent.home.description)}</p>
-        <div class="hero__ctas">
-          <a href="javascript:void(0)" data-action="go" data-route="products" class="btn btn--primary">Shop Products →</a>
-          <a href="javascript:void(0)" data-action="go" data-route="services" class="btn btn--ghost">Book a Service</a>
+    <!-- 1. EDITORIAL HERO -->
+    <section class="hero sm-hero page-with-bg page-bg-home" ${pageBgStyle("home")}>
+      <div class="wrap hero__grid sm-hero__grid">
+        <div class="sm-hero__copy">
+          <span class="eyebrow">${esc(h.eyebrow)}</span>
+          <h1>${esc(h.title).replace(/\n/g,"<br>")}</h1>
+          <p class="sm-hero__lead">${esc(h.description)}</p>
+          <div class="hero__ctas">
+            <a href="javascript:void(0)" data-action="prod-all" class="btn btn--primary">${esc(h.primaryCta || "Shop Accessories")} →</a>
+            <a href="javascript:void(0)" data-action="go" data-route="services" class="btn btn--ghost">${esc(h.secondaryCta || "Explore PPF & Services")}</a>
+          </div>
+        </div>
+
+        <div class="hero__panel sm-hero__panel">
+          <div class="sm-hero__visual-wrap">
+            <img src="${escAttr(h.heroImage || "./images/hero-studio-showcase.jpg")}" alt="Shehnshah Motors genuine accessories, forged wheels, LED lights and fitted Honda Civic">
+          </div>
+          <div class="sm-hero__panel-meta">
+            <span class="pn">${esc(h.jobCardLabel || "Workshop Standard")}</span>
+            <h3>${esc(h.whyTitle)}</h3>
+            <ul class="spec-list">
+              <li><span>Parts Catalog</span><span>${esc(h.specPartsValue)}</span></li>
+              <li><span>PPF Coverage</span><span>${esc(h.specPpfValue)}</span></li>
+              <li><span>Modifications</span><span>${esc(h.specModsValue)}</span></li>
+              <li><span>Turnaround</span><span>${esc(h.specTurnaroundValue)}</span></li>
+            </ul>
+          </div>
         </div>
       </div>
-      <div class="hero__panel">
-        ${DB.siteContent.home.heroImage ? `<div class="hero__image"><img src="${escAttr(DB.siteContent.home.heroImage)}" alt="Shehshah Motors automotive workshop"></div>` : `<div class="hero__image hero__image--empty"><div><span class="eyebrow">Shehshah Motors</span><strong>PRECISION<br>IN EVERY DETAIL</strong></div></div>`}
-        <span class="pn">${esc(DB.siteContent.home.jobCardLabel)}</span>
-        <h3 style="margin-top:10px;">${esc(DB.siteContent.home.whyTitle)}</h3>
-        <ul class="spec-list">
-          <li><span>Parts catalog</span><span>${esc(DB.siteContent.home.specPartsValue)}</span></li>
-          <li><span>PPF coverage</span><span>${esc(DB.siteContent.home.specPpfValue)}</span></li>
-          <li><span>Modifications</span><span>${esc(DB.siteContent.home.specModsValue)}</span></li>
-          <li><span>Turnaround</span><span>${esc(DB.siteContent.home.specTurnaroundValue)}</span></li>
+    </section>
+
+    <!-- 2. TRUST & INVENTORY STRIP -->
+    <section class="sm-trust-strip">
+      <div class="wrap sm-trust-strip__grid">
+        <div class="sm-trust-item">
+          <div class="sm-trust-item__icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <div>
+            <strong>100% Fitment Verified</strong>
+            <span>Matched by car make &amp; model</span>
+          </div>
+        </div>
+        <div class="sm-trust-item">
+          <div class="sm-trust-item__icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          </div>
+          <div>
+            <strong>${inv.totalSkus || 0}+ Live Catalog SKUs</strong>
+            <span>Real-time stock availability</span>
+          </div>
+        </div>
+        <div class="sm-trust-item">
+          <div class="sm-trust-item__icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <div>
+            <strong>Same-Day Dispatch Ready</strong>
+            <span>Live order status &amp; invoices</span>
+          </div>
+        </div>
+        <div class="sm-trust-item">
+          <div class="sm-trust-item__icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+          </div>
+          <div>
+            <strong>Nationwide Delivery</strong>
+            <span>Across all major cities in Pakistan</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. FEATURED ACCESSORIES -->
+    <section class="section reveal-section"><div class="wrap">
+      <div class="section__head reveal">
+        <div><span class="eyebrow">Featured Collection</span><h2>Popular Auto Accessories</h2></div>
+        <a href="javascript:void(0)" data-action="prod-all" class="btn btn--ghost btn--sm">Shop All →</a>
+      </div>
+      ${productPool.length
+        ? `<div class="product-grid-pro">${productPool.map((p,i)=>renderProductCard(p,i)).join("")}</div>`
+        : `<div class="empty-state">Your featured products will appear here after you add them in the admin panel.</div>`}
+    </div></section>
+
+    <!-- 4. INLINE SHOP BY YOUR CAR MODEL FINDER BAR -->
+    <section class="section section--alt reveal-section"><div class="wrap">
+      <div class="sm-car-finder reveal">
+        <div class="sm-car-finder__head">
+          <span class="eyebrow">Vehicle Compatibility</span>
+          <h2>Shop By Your Car Model</h2>
+          <p>Select your vehicle make and model to filter compatible parts immediately.</p>
+        </div>
+        <div class="sm-car-finder__bar">
+          <div class="sm-finder-field">
+            <label for="homeFinderBrand">Make</label>
+            <select id="homeFinderBrand">
+              <option value="">All Makes</option>
+              ${brands.map(b => `<option value="${escAttr(b.name)}">${esc(b.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="sm-finder-field">
+            <label for="homeFinderModel">Model</label>
+            <select id="homeFinderModel">
+              <option value="">Select Model</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn--primary sm-finder-btn" data-action="home-finder-go">Search Fitments →</button>
+        </div>
+
+        ${cars.length ? `
+          <div class="sm-car-finder__pills">
+            ${cars.slice(0,8).map(c => `<button type="button" class="car-pill" data-action="prod-pick-car" data-car="${escAttr(c)}">${esc(c)}</button>`).join("")}
+          </div>
+        ` : ""}
+
+        <div class="sm-vehicle-showcase">
+          ${[
+            { make: "Toyota", model: "Land Cruiser", sub: "LC 300 / LC Series", img: "./images/car-land-cruiser.jpg" },
+            { make: "Honda", model: "Civic", sub: "10th & 11th Gen", img: "./images/car-civic.jpg" },
+            { make: "Toyota", model: "Corolla", sub: "Grande / Altis / X", img: "./images/car-corolla.jpg" },
+            { make: "Toyota", model: "Fortuner", sub: "Legender / Sigma 4", img: "./images/car-fortuner.jpg" },
+            { make: "Honda", model: "City", sub: "Sedan Accessories", img: "./images/car-city.jpg" },
+            { make: "Toyota", model: "Hilux Revo", sub: "Revo / Rocco 4x4", img: "./images/car-hilux-revo.jpg" }
+          ].map(v => `
+            <button type="button" class="sm-vehicle-card" data-action="home-vehicle-pick" data-make="${escAttr(v.make)}" data-model="${escAttr(v.model)}">
+              <div class="sm-vehicle-card__media">
+                <img src="${escAttr(v.img)}" alt="${escAttr(v.make + " " + v.model)}" loading="lazy">
+              </div>
+              <div class="sm-vehicle-card__body">
+                <strong>${esc(v.make)} ${esc(v.model)}</strong>
+                <span>${esc(v.sub)}</span>
+              </div>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    </div></section>
+
+    <!-- 5. SERVICES PILLARS -->
+    <section class="section reveal-section"><div class="wrap">
+      <div class="section__head reveal">
+        <div><span class="eyebrow">${esc(h.whatEyebrow || "Workshop Specialties")}</span><h2>${esc(h.whatTitle || "Everything your car needs")}</h2></div>
+        <a href="javascript:void(0)" data-action="go" data-route="services" class="btn btn--ghost btn--sm">View Services →</a>
+      </div>
+      <div class="pillars">
+        <div class="pillar reveal reveal-delay-1"><div class="service-icon">01 / PPF</div><h3>${esc(h.ppfTitle)}</h3><p>${esc(h.ppfText)}</p><a data-action="go" data-route="services">Explore PPF →</a></div>
+        <div class="pillar reveal reveal-delay-2"><div class="service-icon">02 / Mods</div><h3>${esc(h.modsTitle)}</h3><p>${esc(h.modsText)}</p><a data-action="go" data-route="services">Explore Modifications →</a></div>
+        <div class="pillar reveal reveal-delay-3"><div class="service-icon">03 / Parts</div><h3>${esc(h.genuineTitle)}</h3><p>${esc(h.genuineText)}</p><a data-action="prod-all">Browse Products →</a></div>
+      </div>
+    </div></section>
+
+    <!-- 6. WHY CHOOSE US + STORE FAQ -->
+    <section class="section section--alt reveal-section"><div class="wrap about-grid">
+      <div class="reveal">
+        <span class="eyebrow">Why Shehnshah Motors</span>
+        <h2>${esc(h.whyHeading)}</h2>
+        <p>${esc(h.whyText)}</p>
+        <ul class="about-list" style="margin-top:18px;">
+          <li><span class="why-number">01</span> ${esc(h.whyPoint1)}</li>
+          <li><span class="why-number">02</span> ${esc(h.whyPoint2)}</li>
+          <li><span class="why-number">03</span> ${esc(h.whyPoint3)}</li>
+          <li><span class="why-number">04</span> ${esc(h.whyPoint4)}</li>
         </ul>
       </div>
-    </div>
-  </section>
-  <div class="stripe"></div>
 
-  <section class="section reveal-section"><div class="wrap">
-    <div class="section__head reveal"><div><span class="eyebrow">Shop by vehicle</span><h2>Find parts for your car</h2></div><a href="javascript:void(0)" data-action="prod-all" class="btn btn--ghost btn--sm">View All Products →</a></div>
-    <div class="shop-cars-grid">
-      ${cars.length ? cars.slice(0,8).map((c,i)=>`<div class="shop-car reveal reveal-delay-${Math.min(i%4+1,4)}" data-action="prod-pick-car" data-car="${escAttr(c)}"><span class="shop-car__num">${String(i+1).padStart(2,"0")}</span><strong>${esc(c)}</strong><span>Shop compatible parts →</span></div>`).join("") : `<div class="empty-state">Add vehicle models from the admin panel to show them here.</div>`}
-    </div>
-  </div></section>
-
-  <section class="section section--alt reveal-section"><div class="wrap">
-    <div class="section__head reveal"><div><span class="eyebrow">Featured collection</span><h2>Popular products</h2></div><a href="javascript:void(0)" data-action="prod-all" class="btn btn--ghost btn--sm">Shop All →</a></div>
-    ${productPool.length ? `<div class="product-grid-pro">${productPool.map((p,i)=>renderProductCard(p,i)).join("")}</div>` : `<div class="empty-state">Your featured products will appear here after you add them in the admin panel.</div>`}
-  </div></section>
-
-  <section class="section reveal-section"><div class="wrap">
-    <div class="section__head reveal"><div><span class="eyebrow">Complete car care</span><h2>Everything your car needs</h2></div></div>
-    <div class="pillars">
-      <div class="pillar reveal reveal-delay-1"><div class="service-icon">01 / PPF</div><h3>${esc(DB.siteContent.home.ppfTitle)}</h3><p>${esc(DB.siteContent.home.ppfText)}</p><a data-action="go" data-route="services">Explore PPF →</a></div>
-      <div class="pillar reveal reveal-delay-2"><div class="service-icon">02 / MODS</div><h3>${esc(DB.siteContent.home.modsTitle)}</h3><p>${esc(DB.siteContent.home.modsText)}</p><a data-action="go" data-route="services">Explore modifications →</a></div>
-      <div class="pillar reveal reveal-delay-3"><div class="service-icon">03 / PARTS</div><h3>${esc(DB.siteContent.home.genuineTitle)}</h3><p>${esc(DB.siteContent.home.genuineText)}</p><a data-action="go" data-route="products">Browse products →</a></div>
-    </div>
-  </div></section>
-
-  <section class="section section--alt reveal-section"><div class="wrap about-grid"><div class="reveal"><span class="eyebrow">Why Shehshah Motors</span><h2>${esc(DB.siteContent.home.whyHeading)}</h2><p>${esc(DB.siteContent.home.whyText)}</p></div><ul class="about-list reveal reveal-delay-2"><li><span class="why-number">01</span> ${esc(DB.siteContent.home.whyPoint1)}</li><li><span class="why-number">02</span> ${esc(DB.siteContent.home.whyPoint2)}</li><li><span class="why-number">03</span> ${esc(DB.siteContent.home.whyPoint3)}</li><li><span class="why-number">04</span> ${esc(DB.siteContent.home.whyPoint4)}</li></ul></div></section>
-
-  <section class="cta-band"><div class="wrap" style="position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:28px;flex-wrap:wrap;"><div><span class="eyebrow" style="color:#fff;margin-bottom:8px;">Ready when you are</span><h2>${esc(DB.siteContent.home.finalCtaTitle)}</h2><p style="max-width:560px;color:#fff;">${esc(DB.siteContent.home.finalCtaDescription)}</p></div><a href="javascript:void(0)" data-action="go" data-route="contact" class="btn" style="background:#fff;color:#111;">${esc(DB.siteContent.home.finalCtaButton)} →</a></div></section>
+      <div class="sm-faq reveal reveal-delay-2">
+        <span class="eyebrow">Frequently Asked Questions</span>
+        <h3>Quick Store Answers</h3>
+        <div class="sm-faq__list">
+          <details class="sm-faq__item" open>
+            <summary>Do you verify accessories by exact car make and model?</summary>
+            <p>Yes — every product lists verified compatible makes and models in our catalog, or you can ask Shehnshah Assistant in the bottom-right corner.</p>
+          </details>
+          <details class="sm-faq__item">
+            <summary>How can I track my order after checkout?</summary>
+            <p>Use Track Order in the navigation bar or footer with your SM-XXXX Order Number and checkout phone number to see live packing and shipping progress.</p>
+          </details>
+          <details class="sm-faq__item">
+            <summary>Do you deliver across Pakistan and offer COD?</summary>
+            <p>Yes, we deliver nationwide across Pakistan with both Cash on Delivery (COD) and Bank Transfer options.</p>
+          </details>
+          <details class="sm-faq__item">
+            <summary>Can I book Paint Protection Film (PPF) or custom modifications?</summary>
+            <p>Yes — browse our Services page for PPF packages and body kit/lighting upgrades, or message our workshop team directly for fitment guidance.</p>
+          </details>
+        </div>
+      </div>
+    </div></section>
   </main>
   ${footerHtml()}
   ${floatingWhatsappHtml()}`;
@@ -1172,20 +1507,74 @@ function productsHtml(){
   if(state.productCategoryFilter!=="all") list=list.filter(p=>p.category===state.productCategoryFilter||p.category==="Both");
   if(state.productSearch.trim()){const q=state.productSearch.trim().toLowerCase();list=list.filter(p=>[p.name,p.description,p.car,p.vehicleBrand,p.vehicleModel,p.vehicleBrands,p.vehicleModels,p.category,p.brand,p.sku].join(" ").toLowerCase().includes(q));}
   if(state.productSort==="price-low") list.sort((a,b)=>Number(a.price)-Number(b.price)); else if(state.productSort==="price-high") list.sort((a,b)=>Number(b.price)-Number(a.price)); else if(state.productSort==="name") list.sort((a,b)=>String(a.name).localeCompare(String(b.name))); else list.sort((a,b)=>Number(!!b.featured)-Number(!!a.featured));
+  const activeBrandObj = state.prodBrand ? brands.find(b => b.name === state.prodBrand) : null;
+  const brandModelPillsHtml = activeBrandObj && activeBrandObj.models?.length
+    ? `<div class="car-pill-row" style="margin-top:8px;"><div class="car-pill ${!state.prodModel ? 'active' : ''}" data-action="prod-pick-brand" data-brand="${escAttr(activeBrandObj.name)}">All ${esc(activeBrandObj.name)} Models</div>${activeBrandObj.models.slice().sort((a,b)=>a.localeCompare(b)).map(m=>`<div class="car-pill ${state.prodModel===m?'active':''}" data-action="prod-pick-model" data-brand="${escAttr(activeBrandObj.name)}" data-model="${escAttr(m)}">${esc(m)}</div>`).join("")}</div>`
+    : "";
   const title=state.prodModel?`${state.prodBrand} ${state.prodModel}`:state.prodBrand?state.prodBrand:state.prodCar?state.prodCar:"All Car Products";
-  return `${navHtml()}<main class="page-transition"><section class="section page-with-bg page-bg-products" style="padding-top:55px;${pageBgStyle("products").replace(/^style="|"$|/g,"")}"><div class="wrap"><div class="crumbs"><a data-action="prod-reset">Home</a> / ${esc(title)}</div><div class="section__head"><div><span class="eyebrow">Automotive marketplace</span><h1 style="font-size:clamp(2rem,4vw,3.4rem);">${esc(title)}</h1><p>${state.prodModel?"Products compatible with this exact vehicle.":esc(DB.siteContent.products.pageDescription)}</p></div></div><div class="product-toolbar"><div class="wide"><input id="productSearch" type="search" value="${escAttr(state.productSearch)}" placeholder="Search products, brands, SKUs…"></div><select id="productCategoryFilter"><option value="all">All Categories</option><option value="Exterior" ${state.productCategoryFilter==="Exterior"?"selected":""}>Exterior</option><option value="Interior" ${state.productCategoryFilter==="Interior"?"selected":""}>Interior</option></select><select id="productSort"><option value="featured" ${state.productSort==="featured"?"selected":""}>Featured</option><option value="price-low" ${state.productSort==="price-low"?"selected":""}>Price: Low to High</option><option value="price-high" ${state.productSort==="price-high"?"selected":""}>Price: High to Low</option><option value="name" ${state.productSort==="name"?"selected":""}>Name A–Z</option></select></div><div class="car-pill-row"><div class="car-pill ${!state.prodBrand&&!state.prodModel&&!state.prodCar?'active':''}" data-action="prod-reset">All Brands</div>${brands.map(b=>`<div class="car-pill ${state.prodBrand===b.name?'active':''}" data-action="prod-pick-brand" data-brand="${escAttr(b.name)}">${esc(b.name)}</div>`).join("")}</div><div class="product-results-meta"><span>${list.length} product${list.length===1?"":"s"} found</span><span>Click any product for full details</span></div>${list.length?`<div class="product-grid-pro">${list.map((p,i)=>renderProductCard(p,i)).join("")}</div>`:`<div class="empty-state">No products match this vehicle or your filters.</div>`}</div></section></main>${footerHtml()}${floatingWhatsappHtml()}`;
+  return `${navHtml()}<main class="page-transition"><section class="section page-with-bg page-bg-products" style="padding-top:55px;${pageBgStyle("products").replace(/^style="|"$|/g,"")}"><div class="wrap"><div class="crumbs"><a data-action="prod-reset">Home</a> / ${esc(title)}</div><div class="section__head"><div><span class="eyebrow">Automotive marketplace</span><h1 style="font-size:clamp(2rem,4vw,3.4rem);">${esc(title)}</h1><p>${state.prodModel?"Products compatible with this exact vehicle.":esc(DB.siteContent.products.pageDescription)}</p></div></div><div class="product-toolbar"><div class="wide"><input id="productSearch" type="search" value="${escAttr(state.productSearch)}" placeholder="Search products, brands, SKUs…"></div><select id="productCategoryFilter"><option value="all">All Categories</option><option value="Exterior" ${state.productCategoryFilter==="Exterior"?"selected":""}>Exterior</option><option value="Interior" ${state.productCategoryFilter==="Interior"?"selected":""}>Interior</option></select><select id="productSort"><option value="featured" ${state.productSort==="featured"?"selected":""}>Featured</option><option value="price-low" ${state.productSort==="price-low"?"selected":""}>Price: Low to High</option><option value="price-high" ${state.productSort==="price-high"?"selected":""}>Price: High to Low</option><option value="name" ${state.productSort==="name"?"selected":""}>Name A–Z</option></select></div><div class="car-pill-row"><div class="car-pill ${!state.prodBrand&&!state.prodModel&&!state.prodCar?'active':''}" data-action="prod-reset">All Brands</div>${brands.map(b=>`<div class="car-pill ${state.prodBrand===b.name?'active':''}" data-action="prod-pick-brand" data-brand="${escAttr(b.name)}">${esc(b.name)}</div>`).join("")}</div>${brandModelPillsHtml}<div class="product-results-meta"><span>${list.length} product${list.length===1?"":"s"} found</span><span>Click any product for full details</span></div>${list.length?`<div class="product-grid-pro">${list.map((p,i)=>renderProductCard(p,i)).join("")}</div>`:`<div class="empty-state">No products match this vehicle or your filters.</div>`}</div></section></main>${footerHtml()}${floatingWhatsappHtml()}`;
 }
+function productStockStatus(p) {
+  const s = p?.stock;
+  const threshold = Number(p?.lowStockThreshold ?? 5);
+  if (s === 0) return { code: "out", label: "Out of Stock", cls: "is-out" };
+  if (s !== null && s !== undefined && s !== "" && Number(s) <= threshold) {
+    return { code: "low", label: `Low Stock (${Number(s)} left)`, cls: "is-low" };
+  }
+  if (s !== null && s !== undefined && s !== "") {
+    return { code: "in", label: `In Stock (${Number(s)})`, cls: "is-in" };
+  }
+  return { code: "untracked", label: "Available", cls: "is-in" };
+}
+
+function inventoryMetrics() {
+  let trackedSkus = 0;
+  let totalUnits = 0;
+  let lowStockList = [];
+  let outOfStockList = [];
+  let untrackedList = [];
+  let costValue = 0;
+  let retailValue = 0;
+
+  for (const p of DB.products) {
+    const hasStock = p.stock !== null && p.stock !== undefined && p.stock !== "";
+    if (!hasStock) {
+      untrackedList.push(p);
+      continue;
+    }
+    const qty = Number(p.stock);
+    const thr = Number(p.lowStockThreshold ?? 5);
+    trackedSkus++;
+    totalUnits += qty;
+    if (qty === 0) outOfStockList.push(p);
+    else if (qty <= thr) lowStockList.push(p);
+    if (p.costPrice !== null && p.costPrice !== undefined) {
+      costValue += qty * Number(p.costPrice);
+    }
+    retailValue += qty * Number(p.price || 0);
+  }
+
+  return {
+    totalSkus: DB.products.length,
+    trackedSkus,
+    totalUnits,
+    lowStockList,
+    outOfStockList,
+    untrackedList,
+    costValue,
+    retailValue
+  };
+}
+
 function renderProductCard(p, i = 0) {
 
   const old = Number(p.oldPrice || 0);
   const price = Number(p.price || 0);
-  const sale = old > price && price > 0;
+  const hasPrice = price > 0;
+  const sale = hasPrice && old > price;
+  const stk = productStockStatus(p);
 
-  const outOfStock =
-    p.stock !== null &&
-    p.stock !== undefined &&
-    p.stock !== "" &&
-    Number(p.stock) === 0;
+  const outOfStock = stk.code === "out";
 
   return `
     <article
@@ -1204,7 +1593,7 @@ function renderProductCard(p, i = 0) {
                 alt="${escAttr(p.name)}"
                 loading="lazy"
               >`
-            : `<div class="ph">No Image</div>`
+            : `<div class="ph sm-ph-light"><span>No Photo Available</span></div>`
         }
 
         ${
@@ -1217,18 +1606,30 @@ function renderProductCard(p, i = 0) {
               : ""
         }
 
-        <!-- ADD TO CART ICON -->
-        <button
-          class="product-hover-cart"
-          type="button"
-          data-action="add-to-cart"
-          data-id="${escAttr(p.id)}"
-          ${outOfStock ? "disabled" : ""}
-          aria-label="Add to Cart"
-          title="${outOfStock ? "Out of stock" : "Add to Cart"}"
-        >
-          🛒
-        </button>
+        ${
+          hasPrice
+            ? `<button
+                 class="product-hover-cart"
+                 type="button"
+                 data-action="add-to-cart"
+                 data-id="${escAttr(p.id)}"
+                 ${outOfStock ? "disabled" : ""}
+                 aria-label="Add to Cart"
+                 title="${outOfStock ? "Out of stock" : "Add to Cart"}"
+               >
+                 🛒
+               </button>`
+            : `<button
+                 class="product-hover-cart"
+                 type="button"
+                 data-action="product-detail"
+                 data-id="${escAttr(p.id)}"
+                 aria-label="View Details"
+                 title="View Details"
+               >
+                 →
+               </button>`
+        }
 
       </div>
 
@@ -1240,19 +1641,14 @@ function renderProductCard(p, i = 0) {
 
         <div class="compact-product-prices">
 
-          <span class="price">
-            ${money(price)}
-          </span>
-
           ${
-            sale
-              ? `<span class="product-old-price">
-                  ${money(old)}
-                </span>`
-              : ""
+            hasPrice
+              ? `<span class="price">${money(price)}</span>${sale ? `<span class="product-old-price">${money(old)}</span>` : ""}`
+              : `<span class="price sm-price-tba">Price on Request</span>`
           }
 
         </div>
+        <span class="stock-pill ${stk.cls}">${esc(stk.label)}</span>
 
       </div>
 
@@ -1267,7 +1663,8 @@ function productDetailsHtml(p){
 
   const old = Number(p.oldPrice || 0);
   const price = Number(p.price || 0);
-  const sale = old > price && price > 0;
+  const hasPrice = price > 0;
+  const sale = hasPrice && old > price;
 
   const fitments = Array.isArray(p.vehicleFitments)
     ? p.vehicleFitments
@@ -1340,16 +1737,10 @@ function productDetailsHtml(p){
               <h1>${esc(p.name)}</h1>
 
               <div class="product-details__price">
-                <span class="price">
-                  ${money(price)}
-                </span>
-
                 ${
-                  sale
-                    ? `<span class="product-old-price">
-                        ${money(old)}
-                      </span>`
-                    : ""
+                  hasPrice
+                    ? `<span class="price">${money(price)}</span>${sale ? `<span class="product-old-price">${money(old)}</span>` : ""}`
+                    : `<span class="price sm-price-tba">Price Upon Request</span>`
                 }
               </div>
 
@@ -1381,6 +1772,13 @@ function productDetailsHtml(p){
 
               <div class="product-details__section">
                 <span class="product-details__label">
+                  Availability
+                </span>
+                <p><span class="stock-pill ${productStockStatus(p).cls}">${esc(productStockStatus(p).label)}</span></p>
+              </div>
+
+              <div class="product-details__section">
+                <span class="product-details__label">
                   Description
                 </span>
                 <p>
@@ -1403,14 +1801,24 @@ function productDetailsHtml(p){
 
               <div class="product-details__actions">
 
-                <button
-                  class="btn btn--primary"
-                  data-action="add-to-cart"
-                  data-id="${escAttr(p.id)}"
-                  ${p.stock === 0 ? "disabled" : ""}
-                >
-                  Add to Cart
-                </button>
+                ${
+                  hasPrice
+                    ? `<button
+                        class="btn btn--primary"
+                        data-action="add-to-cart"
+                        data-id="${escAttr(p.id)}"
+                        ${p.stock === 0 ? "disabled" : ""}
+                      >
+                        Add to Cart
+                      </button>`
+                    : `<button
+                        class="btn btn--primary"
+                        data-action="go"
+                        data-route="contact"
+                      >
+                        Request Quote →
+                      </button>`
+                }
 
                 <button
                   class="btn btn--ghost"
@@ -1468,15 +1876,262 @@ function favoritesHtml(){
   const products=favoriteProducts();
   return `${navHtml()}<main class="page-transition"><section class="section page-with-bg"><div class="wrap"><div class="favorite-page-head"><div><span class="eyebrow">Saved products</span><h1 style="font-size:clamp(2rem,4vw,3.4rem);">My Favorites</h1><p>Products you saved for later.</p></div><span class="badge">${products.length} saved</span></div>${products.length?`<div class="product-grid-pro">${products.map((p,i)=>renderProductCard(p,i)).join("")}</div>`:`<div class="empty-state"><h3>No favorites yet.</h3><p>Add products to your favorites and they will appear here.</p><button class="btn btn--primary" data-action="prod-all">Browse Products →</button></div>`}</div></section></main>${footerHtml()}${floatingWhatsappHtml()}`;
 }
+function calcOrderTotals(items) {
+  const subtotal = items.reduce((sum, x) => sum + Number(x.product.price || 0) * x.qty, 0);
+  const shipping = items.length ? (subtotal >= 15000 ? 0 : 350) : 0;
+  return { subtotal, shipping, total: subtotal + shipping };
+}
+
+function openOrderInvoice(order) {
+  if (!order) return;
+  const items = Array.isArray(order.order_items)
+    ? order.order_items
+    : (Array.isArray(order.items) ? order.items : []);
+  const addr = order.shipping_address || {};
+  const win = window.open("", "_blank", "width=820,height=900");
+  if (!win) {
+    showToast("Allow pop-ups to print invoice.", true);
+    return;
+  }
+  const rowsHtml = items.map(it => `
+    <tr>
+      <td>${esc(it.product_name || it.name || "Part")}${it.sku ? `<div style="color:#667085;font-size:11px;">SKU: ${esc(it.sku)}</div>` : ""}</td>
+      <td style="text-align:center;">${Number(it.quantity || it.qty || 1)}</td>
+      <td style="text-align:right;">${money(it.unit_price || it.price || 0)}</td>
+      <td style="text-align:right;">${money(it.total_price || (Number(it.unit_price || it.price || 0) * Number(it.quantity || it.qty || 1)))}</td>
+    </tr>`).join("");
+
+  win.document.write(`<!DOCTYPE html><html><head><title>Invoice ${esc(order.order_number)}</title>
+  <style>
+    body{font-family:Arial,sans-serif;color:#1c2430;margin:32px;line-height:1.5;}
+    .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #bd0609;padding-bottom:16px;margin-bottom:24px;}
+    .brand{font-size:22px;font-weight:800;letter-spacing:1px;color:#0b0d10;text-transform:uppercase;}
+    .meta{text-align:right;font-size:13px;}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:24px;font-size:13px;}
+    .box{background:#f5f6f8;border:1px solid #dfe3e8;padding:14px;border-radius:6px;}
+    table{width:100%;border-collapse:collapse;margin-bottom:20px;font-size:13px;}
+    th{background:#12161b;color:#fff;text-align:left;padding:10px;text-transform:uppercase;font-size:11px;}
+    td{padding:10px;border-bottom:1px solid #dfe3e8;}
+    .totals{width:280px;margin-left:auto;font-size:14px;}
+    .totals div{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #dfe3e8;}
+    .totals .grand{font-size:17px;font-weight:800;color:#bd0609;border-bottom:0;padding-top:10px;}
+    @media print{.no-print{display:none;}}
+  </style></head><body>
+    <div class="top">
+      <div>
+        <div class="brand">${esc(DB.siteContent.global.brand || "Shehshah Motors")}</div>
+        <div style="font-size:12px;color:#667085;">${esc(DB.siteContent.contact.address || "")} · ${esc(DB.siteContent.contact.phone || "")}</div>
+      </div>
+      <div class="meta">
+        <div><strong>INVOICE: ${esc(order.order_number)}</strong></div>
+        <div>Date: ${new Date(order.created_at || Date.now()).toLocaleString()}</div>
+        <div>Status: <strong style="text-transform:uppercase;">${esc(order.status || "pending")}</strong></div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="box">
+        <strong>Bill / Ship To</strong><br>
+        ${esc(order.customer_name || "")}<br>
+        ${esc(order.customer_phone || "")}<br>
+        ${order.customer_email ? esc(order.customer_email) + "<br>" : ""}
+        ${esc([addr.address, addr.city].filter(Boolean).join(", ") || "—")}
+      </div>
+      <div class="box">
+        <strong>Order &amp; Vehicle Details</strong><br>
+        Payment Method: ${esc(String(order.payment_method || "cod").toUpperCase())}<br>
+        Payment Status: ${esc(String(order.payment_status || "pending").toUpperCase())}<br>
+        Vehicle: ${esc(order.vehicle_info || "Not specified")}<br>
+        ${order.notes ? "Notes: " + esc(order.notes) : ""}
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Item</th><th style="text-align:center;">Qty</th><th style="text-align:right;">Unit Price</th><th style="text-align:right;">Total</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <div class="totals">
+      <div><span>Subtotal</span><span>${money(order.subtotal || 0)}</span></div>
+      <div><span>Shipping</span><span>${Number(order.shipping_fee || 0) === 0 ? "FREE" : money(order.shipping_fee)}</span></div>
+      <div class="grand"><span>Total</span><span>${money(order.total || 0)}</span></div>
+    </div>
+    <button class="no-print" onclick="window.print()" style="margin-top:24px;padding:10px 18px;background:#bd0609;color:#fff;border:0;border-radius:4px;cursor:pointer;font-weight:700;">Print / Save as PDF</button>
+  </body></html>`);
+  win.document.close();
+}
+
 function cartHtml(){
   const items=cartProducts();
-  const subtotal=items.reduce((sum,x)=>sum + Number(x.product.price||0)*x.qty,0);
+  const { subtotal, shipping, total } = calcOrderTotals(items);
   return `${navHtml()}<main class="page-transition"><section class="section page-with-bg"><div class="wrap"><div class="favorite-page-head"><div><span class="eyebrow">Online shopping</span><h1 style="font-size:clamp(2rem,4vw,3.4rem);">Shopping Cart</h1><p>Review your products before placing your order.</p></div><span class="badge">${cartCount()} item${cartCount()===1?"":"s"}</span></div>${items.length?`<div class="cart-layout"><div class="cart-list">${items.map(({product,qty})=>`
     <div class="cart-item">
       ${product.image?`<img class="cart-item__image" src="${escAttr(product.image)}" alt="${escAttr(product.name)}">`:`<div class="cart-item__image"></div>`}
-      <div><div class="cart-item__name">${esc(product.name)}</div><div class="cart-item__meta">${esc(product.brand||product.category||"Automotive")} · ${product.car==="ALL"?"All Vehicles":esc(product.car||"")}</div><div class="cart-item__price">${money(Number(product.price||0)*qty)}</div><div class="qty-control"><button data-action="cart-qty" data-id="${escAttr(product.id)}" data-qty="${qty-1}" ${qty<=1?"disabled":""}>−</button><span>${qty}</span><button data-action="cart-qty" data-id="${escAttr(product.id)}" data-qty="${qty+1}">+</button></div></div>
+      <div><div class="cart-item__name">${esc(product.name)}</div><div class="cart-item__meta">${esc(product.brand||product.category||"Automotive")} · ${product.allVehicles?"All Vehicles":esc(productVehicleFitments(product).map(f=>`${f.brand} ${f.model}`).join(", ")||"Genuine Part")}</div><div class="cart-item__price">${money(Number(product.price||0)*qty)}</div><div class="qty-control"><button data-action="cart-qty" data-id="${escAttr(product.id)}" data-qty="${qty-1}" ${qty<=1?"disabled":""}>−</button><span>${qty}</span><button data-action="cart-qty" data-id="${escAttr(product.id)}" data-qty="${qty+1}">+</button></div></div>
       <div class="cart-item__controls"><button class="btn btn--danger btn--sm" data-action="remove-cart-item" data-id="${escAttr(product.id)}">Remove</button></div>
-    </div>`).join("")}</div><aside class="cart-summary"><span class="eyebrow">Order Summary</span><h3>Cart Total</h3><div class="cart-summary__row"><span>Items</span><strong>${cartCount()}</strong></div><div class="cart-summary__row cart-summary__total"><span>Subtotal</span><strong>${money(subtotal)}</strong></div><p class="helptext" style="margin:18px 0;">Shipping and payment will be connected to the backend checkout in Phase 2.</p><button class="btn btn--primary btn--block" data-action="checkout">Proceed to Checkout</button><button class="btn btn--ghost btn--block" style="margin-top:10px;" data-action="clear-cart">Clear Cart</button></aside></div>`:`<div class="empty-state"><h3>Your cart is empty.</h3><p>Add products to your cart to start an order.</p><button class="btn btn--primary" data-action="prod-all">Start Shopping →</button></div>`}</div></section></main>${footerHtml()}${floatingWhatsappHtml()}`;
+    </div>`).join("")}</div><aside class="cart-summary"><span class="eyebrow">Order Summary</span><h3>Cart Total</h3><div class="cart-summary__row"><span>Items</span><strong>${cartCount()}</strong></div><div class="cart-summary__row"><span>Subtotal</span><strong>${money(subtotal)}</strong></div><div class="cart-summary__row"><span>Shipping</span><strong>${shipping===0?"FREE":money(shipping)}</strong></div><div class="cart-summary__row cart-summary__total"><span>Total</span><strong>${money(total)}</strong></div><p class="helptext" style="margin:14px 0 18px;">Free nationwide delivery on orders of PKR 15,000 or more.</p><button class="btn btn--primary btn--block" data-action="go" data-route="checkout">Proceed to Checkout →</button><button class="btn btn--ghost btn--block" style="margin-top:10px;" data-action="clear-cart">Clear Cart</button></aside></div>`:`<div class="empty-state"><h3>Your cart is empty.</h3><p>Add products to your cart to start an order.</p><button class="btn btn--primary" data-action="prod-all">Start Shopping →</button></div>`}</div></section></main>${footerHtml()}${floatingWhatsappHtml()}`;
+}
+
+function checkoutHtml() {
+  const items = cartProducts();
+  if (!items.length) {
+    return `${navHtml()}<main class="page-transition"><section class="section page-with-bg"><div class="wrap"><div class="empty-state"><h3>Your cart is empty.</h3><p>Add parts before checking out.</p><button class="btn btn--primary" data-action="prod-all">Browse Products →</button></div></div></section></main>${footerHtml()}${floatingWhatsappHtml()}`;
+  }
+  const { subtotal, shipping, total } = calcOrderTotals(items);
+  return `
+    ${navHtml()}
+    <main class="page-transition">
+      <section class="section page-with-bg">
+        <div class="wrap">
+          <button class="page-back" data-action="go" data-route="cart">← Back to Cart</button>
+          <div class="favorite-page-head">
+            <div>
+              <span class="eyebrow">Secure Order Placement</span>
+              <h1 style="font-size:clamp(2rem,4vw,3.2rem);">Checkout</h1>
+              <p>Complete your delivery details. Stock is verified and reserved automatically upon confirmation.</p>
+            </div>
+          </div>
+          <div class="cart-layout">
+            <div class="panel" style="margin:0;">
+              <form data-form="checkout">
+                <h3 style="margin-bottom:16px;">Customer &amp; Delivery Information</h3>
+                <div class="form-grid">
+                  <div class="field"><label>Full Name *</label><input type="text" name="customerName" required placeholder="Your full name"></div>
+                  <div class="field"><label>Phone / WhatsApp Number *</label><input type="tel" name="customerPhone" required placeholder="03xx xxxxxxx"></div>
+                  <div class="field"><label>Email (optional)</label><input type="email" name="customerEmail" value="${escAttr(state.user?.email || "")}" placeholder="you@example.com"></div>
+                  <div class="field"><label>City *</label><input type="text" name="city" required placeholder="e.g. Lahore, Karachi, Islamabad"></div>
+                  <div class="field full"><label>Complete Street Address *</label><input type="text" name="address" required placeholder="House / Street / Sector / Landmark"></div>
+                  <div class="field full"><label>Your Vehicle Make, Model &amp; Year (recommended for fitment verification)</label><input type="text" name="vehicleInfo" placeholder="e.g. Honda Civic 2022 / Toyota Corolla Altis"></div>
+                  <div class="field full">
+                    <label>Payment Method *</label>
+                    <select name="paymentMethod" required>
+                      <option value="cod">Cash on Delivery (COD)</option>
+                      <option value="bank_transfer">Bank Transfer (IBAN / Raast — details shown after order)</option>
+                    </select>
+                  </div>
+                  <div class="field full"><label>Order Notes (optional)</label><textarea name="notes" rows="2" placeholder="Preferred delivery time or installation inquiry…"></textarea></div>
+                </div>
+                <button class="btn btn--primary btn--block" type="submit" ${state.checkoutSubmitting ? "disabled" : ""}>
+                  ${state.checkoutSubmitting ? "Placing Order…" : `Place Order (${money(total)}) →`}
+                </button>
+              </form>
+            </div>
+            <aside class="cart-summary">
+              <span class="eyebrow">Order Review</span>
+              <h3>${cartCount()} Item${cartCount()===1?"":"s"}</h3>
+              <div style="margin:12px 0;">
+                ${items.map(({ product, qty }) => `
+                  <div class="cart-summary__row">
+                    <span>${esc(product.name)} × ${qty}</span>
+                    <strong>${money(Number(product.price || 0) * qty)}</strong>
+                  </div>`).join("")}
+              </div>
+              <div class="cart-summary__row"><span>Subtotal</span><strong>${money(subtotal)}</strong></div>
+              <div class="cart-summary__row"><span>Shipping</span><strong>${shipping===0?"FREE":money(shipping)}</strong></div>
+              <div class="cart-summary__row cart-summary__total"><span>Total</span><strong>${money(total)}</strong></div>
+              <p class="helptext" style="margin:14px 0 0;">Live prices &amp; stock are verified on our server when you place the order.</p>
+            </aside>
+          </div>
+        </div>
+      </section>
+    </main>
+    ${footerHtml()}${floatingWhatsappHtml()}
+  `;
+}
+
+function orderSuccessHtml() {
+  const r = state.lastOrderReceipt;
+  if (!r) {
+    return `${navHtml()}<main class="page-transition"><section class="section page-with-bg"><div class="wrap"><div class="empty-state"><h3>No recent order found.</h3><p>You can check an existing order using Track Order.</p><button class="btn btn--primary" data-action="go" data-route="track-order">Track Order →</button></div></div></section></main>${footerHtml()}${floatingWhatsappHtml()}`;
+  }
+  return `
+    ${navHtml()}
+    <main class="page-transition">
+      <section class="section page-with-bg">
+        <div class="wrap">
+          <div class="panel" style="max-width:760px;margin:0 auto;">
+            <span class="eyebrow" style="color:var(--ok);">Order Confirmed</span>
+            <h1 style="margin:6px 0 8px;">Thank you! Order ${esc(r.order_number)}</h1>
+            <p class="helptext" style="margin-bottom:20px;">Save your order number and phone number to track status anytime.</p>
+            <div class="card-grid" style="margin-bottom:20px;">
+              <div class="panel" style="margin:0;"><span class="eyebrow">Order #</span><strong>${esc(r.order_number)}</strong></div>
+              <div class="panel" style="margin:0;"><span class="eyebrow">Status</span><strong style="text-transform:uppercase;">${esc(r.status)}</strong></div>
+              <div class="panel" style="margin:0;"><span class="eyebrow">Total</span><strong>${money(r.total)}</strong></div>
+            </div>
+            ${r.payment_method === "bank_transfer" ? `
+              <div class="inv-alert-banner" style="margin-bottom:20px;">
+                <div><strong>Bank Transfer Instructions:</strong> Please share your transfer screenshot on WhatsApp (${esc(DB.siteContent.contact.phone || "")}) referencing <strong>${esc(r.order_number)}</strong> so our team confirms dispatch.</div>
+              </div>` : ""}
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button class="btn btn--primary" type="button" data-action="print-last-invoice">🖨 Print Invoice</button>
+              <button class="btn btn--ghost" type="button" data-action="go" data-route="track-order">Track Order</button>
+              <button class="btn btn--ghost" type="button" data-action="prod-all">Continue Shopping</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    ${footerHtml()}${floatingWhatsappHtml()}
+  `;
+}
+
+function trackOrderHtml() {
+  const o = state.trackedOrder;
+  const steps = ["pending", "confirmed", "processing", "shipped", "delivered"];
+  const activeIdx = o ? steps.indexOf(o.status) : -1;
+  return `
+    ${navHtml()}
+    <main class="page-transition">
+      <section class="section page-with-bg">
+        <div class="wrap">
+          <div style="max-width:760px;margin:0 auto;">
+            <span class="eyebrow">Order Status Lookup</span>
+            <h1 style="font-size:clamp(2rem,4vw,3.2rem);">Track Your Order</h1>
+            <p>Enter your Order Number (e.g. SM-20261212-XXXXXX) and the phone number used at checkout.</p>
+            <div class="panel">
+              <form data-form="track-order">
+                <div class="form-grid">
+                  <div class="field"><label>Order Number *</label><input type="text" name="orderNumber" required placeholder="SM-YYYYMMDD-XXXXXX" value="${escAttr(o?.order_number || "")}"></div>
+                  <div class="field"><label>Phone Number *</label><input type="tel" name="phone" required placeholder="03xx xxxxxxx"></div>
+                </div>
+                <button class="btn btn--primary" type="submit">Check Status →</button>
+              </form>
+              ${state.trackOrderError ? `<p style="color:var(--danger);margin-top:14px;font-size:.88rem;">${esc(state.trackOrderError)}</p>` : ""}
+            </div>
+            ${o ? `
+              <div class="panel">
+                <div class="admin-head" style="margin-bottom:16px;">
+                  <div>
+                    <span class="eyebrow">Order ${esc(o.order_number)}</span>
+                    <h3 style="margin:0;">Status: ${esc(String(o.status || "").toUpperCase())}</h3>
+                  </div>
+                  <span class="badge">${esc(String(o.payment_method || "cod").toUpperCase())} · ${esc(String(o.payment_status || "pending").toUpperCase())}</span>
+                </div>
+                ${o.status === "cancelled" || o.status === "refunded" ? `
+                  <div class="inv-alert-banner" style="border-left-color:var(--danger);">Order status is <strong>${esc(o.status.toUpperCase())}</strong>.</div>
+                ` : `
+                  <div class="order-stepper">
+                    ${steps.map((s, idx) => `<div class="order-step ${idx <= activeIdx ? "is-done" : ""}">${esc(s)}</div>`).join("")}
+                  </div>
+                `}
+                <p class="helptext" style="margin-top:14px;">Destination: <strong>${esc(o.city || "—")}</strong>${o.vehicle_info ? ` · Vehicle: <strong>${esc(o.vehicle_info)}</strong>` : ""} · Placed: ${new Date(o.created_at).toLocaleString()}</p>
+                <div style="overflow:auto;margin-top:14px;">
+                  <table class="admin-table">
+                    <thead><tr><th>Item</th><th>Qty</th><th>Total</th></tr></thead>
+                    <tbody>
+                      ${(o.items || []).map(it => `<tr><td>${esc(it.product_name)}</td><td>${it.quantity}</td><td>${money(it.total_price)}</td></tr>`).join("")}
+                    </tbody>
+                  </table>
+                </div>
+                <div style="text-align:right;margin-top:12px;">
+                  <div>Subtotal: ${money(o.subtotal)} · Shipping: ${Number(o.shipping_fee)===0?"FREE":money(o.shipping_fee)}</div>
+                  <strong style="font-size:1.1rem;">Total: ${money(o.total)}</strong>
+                </div>
+              </div>
+            ` : ""}
+          </div>
+        </div>
+      </section>
+    </main>
+    ${footerHtml()}${floatingWhatsappHtml()}
+  `;
 }
 
 /* ================= SERVICES (user) ================= */
@@ -1605,87 +2260,219 @@ function contactHtml(){
     </div>
   </section>
   ${footerHtml()}
+  ${floatingWhatsappHtml()}
   `;
 }
 
-/* ================= ADMIN LOGIN ================= */
-function loadAdminSession() {
-  try {
-    const raw = localStorage.getItem("sm_admin_session");
-    if (!raw) return;
-    const session = JSON.parse(raw);
-    if (session?.email && session?.role === "admin") {
-      state.isAdmin = true;
-    }
-  } catch (error) {
-    console.error("Admin session restore failed:", error);
+/* ================= ADMIN & STAFF AUTH (Supabase Auth + RBAC) ================= */
+const STAFF_ALLOWED_SECTIONS = ["dashboard", "orders", "inventory", "products", "services", "messages"];
+
+function isAuthorizedStaff() {
+  return state.userRole === "admin" || state.userRole === "staff";
+}
+
+function canAccessAdminSection(section) {
+  if (state.userRole === "admin") return true;
+  if (state.userRole === "staff") return STAFF_ALLOWED_SECTIONS.includes(section);
+  return false;
+}
+
+function clearAuthState() {
+  state.user = null;
+  state.userRole = null;
+  state.isAdmin = false;
+  try { localStorage.removeItem("sm_admin_session"); } catch (e) {}
+}
+
+async function applyAuthenticatedUser(user) {
+  if (!user || !supabaseClient) {
+    clearAuthState();
+    return false;
   }
+
+  const { data: profile, error: profileError } = await supabaseClient
+    .from("profiles")
+    .select("role, is_active")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profileError || !profile) {
+    console.warn("Authorized profile not found:", profileError);
+    clearAuthState();
+    return false;
+  }
+
+  if (profile.is_active === false) {
+    clearAuthState();
+    return false;
+  }
+
+  const role = String(profile.role || "").toLowerCase();
+  if (role !== "admin" && role !== "staff") {
+    clearAuthState();
+    return false;
+  }
+
+  state.user = user;
+  state.userRole = role;
+  state.isAdmin = role === "admin";
+  if (!canAccessAdminSection(state.adminSection)) {
+    state.adminSection = "dashboard";
+  }
+  return true;
 }
 
-function saveAdminSession(email) {
-  localStorage.setItem(
-    "sm_admin_session",
-    JSON.stringify({
-      email,
-      role: "admin",
-      savedAt: new Date().toISOString()
-    })
-  );
-}
-
-function clearAdminSession() {
-  localStorage.removeItem("sm_admin_session");
+async function restoreAuthSession() {
+  try {
+    // Remove legacy insecure localStorage demo flag if present
+    try { localStorage.removeItem("sm_admin_session"); } catch (e) {}
+    if (!supabaseClient || !supabaseClient.auth) {
+      clearAuthState();
+      return;
+    }
+    const { data, error } = await supabaseClient.auth.getSession();
+    if (error || !data?.session?.user) {
+      clearAuthState();
+      return;
+    }
+    await applyAuthenticatedUser(data.session.user);
+  } catch (error) {
+    console.error("Auth session restore failed:", error);
+    clearAuthState();
+  }
 }
 
 function adminLoginHtml(){
   return `
   ${navHtml()}
-  <div class="admin-login">
-    <div class="login-card">
-      <span class="eyebrow">Admin</span>
-      <h2 style="margin-bottom:20px;">Sign in</h2>
-      <form data-form="admin-login">
-  <div class="field">
-    <label>Email</label>
-    <input type="email" name="email" value="${DEMO_ADMIN_EMAIL}" required autofocus>
-  </div>
+  <main class="sm-login-page">
+    <div class="sm-login-shell">
+      <aside class="sm-login-brand">
+        <div>
+          <div class="sm-login-brand__top">
+            <img src="./images/logo.png" alt="Shehnshah Motors" class="sm-login-brand__logo">
+            <span class="sm-login-brand__name">Shehnshah Motors</span>
+          </div>
+          <span class="eyebrow" style="color:#ff6b70;margin-top:24px;">Operations Portal</span>
+          <h1>Store, Inventory &amp; Fulfillment Control</h1>
+          <p class="sm-login-brand__lead">
+            Authorized staff and administrator sign-in for live SKU management, customer orders, and reporting.
+          </p>
 
-  <div class="field">
-    <label>Password</label>
-    <input type="password" name="password" value="${DEMO_ADMIN_PASSWORD}" required>
-  </div>
+          <div class="sm-login-features">
+            <div class="sm-login-feature">
+              <div class="sm-login-feature__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+              </div>
+              <div>
+                <strong>Real-Time Stock &amp; PO Ledger</strong>
+                <span>Track warehouse bins, thresholds &amp; suppliers</span>
+              </div>
+            </div>
+            <div class="sm-login-feature">
+              <div class="sm-login-feature__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="8" x2="16" y1="10" y2="10"/><line x1="8" x2="12" y1="14" y2="14"/></svg>
+              </div>
+              <div>
+                <strong>Orders &amp; Printable Invoices</strong>
+                <span>Manage COD/bank status and dispatch progress</span>
+              </div>
+            </div>
+            <div class="sm-login-feature">
+              <div class="sm-login-feature__icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+              </div>
+              <div>
+                <strong>Supabase Auth &amp; Role Security</strong>
+                <span>Strict Admin and Staff database policies</span>
+              </div>
+            </div>
+          </div>
+        </div>
 
-  <button class="btn btn--primary btn--block" type="submit">
-    Sign In
-  </button>
-</form>
-      <p class="helptext" style="margin-top:16px;">Demo login: ${DEMO_ADMIN_EMAIL} / ${DEMO_ADMIN_PASSWORD}</p>
+        <a href="#home" data-action="go" data-route="home" class="sm-login-back">← Back to Storefront</a>
+      </aside>
+
+      <div class="sm-login-form-pane">
+        <span class="eyebrow">Admin &amp; Staff Access</span>
+        <h2>Sign in</h2>
+        <p class="sm-login-sub">Sign in with your authorized Shehnshah Motors Supabase account.</p>
+
+        <form data-form="admin-login">
+          <div class="field">
+            <label for="loginEmail">Work Email</label>
+            <input id="loginEmail" type="email" name="email" placeholder="you@shehnshahmotors.com" autocomplete="email" required autofocus>
+          </div>
+
+          <div class="field">
+            <label for="loginPassword">Password</label>
+            <div class="sm-pw-wrap">
+              <input id="loginPassword" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required>
+              <button type="button" class="sm-pw-toggle" data-action="toggle-pw-vis" aria-label="Show or hide password" title="Show / Hide Password">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <button class="btn btn--primary btn--block sm-login-submit" type="submit">
+            Sign In to Portal →
+          </button>
+        </form>
+
+        <div class="sm-login-footer">
+          <span>Protected by Supabase Row-Level Security</span>
+          <a href="#track-order" data-action="go" data-route="track-order">Customer Order Tracker →</a>
+        </div>
+      </div>
     </div>
-  </div>
+  </main>
   ${footerHtml()}
   `;
 }
 
 /* ================= ADMIN SHELL ================= */
 function adminHtml(){
-  const sections = [["dashboard","Dashboard"],["products","Products"],["services","Services"],["messages","Messages"],["content","Website Content"],["media","Media"],["seo","SEO"],["settings","Settings"]];
+  const allSections = [
+    ["dashboard","Dashboard"],
+    ["orders","Orders"],
+    ["reports","Reports"],
+    ["inventory","Inventory"],
+    ["products","Products"],
+    ["services","Services"],
+    ["messages","Messages"],
+    ["content","Website Content"],
+    ["media","Media"],
+    ["seo","SEO"],
+    ["settings","Settings"]
+  ];
+  const sections = allSections.filter(([k]) => canAccessAdminSection(k));
+  const activeSec = canAccessAdminSection(state.adminSection) ? state.adminSection : "dashboard";
+  const roleBadge = state.userRole === "admin" ? "ADMIN" : "STAFF";
+
   return `
   ${navHtml()}
   <div class="wrap" style="padding-top:24px;">
     <div class="admin-shell">
       <aside class="admin-side">
-        ${sections.map(([k,l])=>`<a href="javascript:void(0)" data-action="admin-section" data-section="${k}" class="${state.adminSection===k?'active':''}">${l}</a>`).join("")}
+        <div style="padding:10px 12px 14px;border-bottom:1px solid var(--line);margin-bottom:8px;">
+          <span class="badge">${roleBadge}</span>
+          <div class="helptext" style="margin-top:6px;word-break:break-word;">${esc(state.user?.email || "")}</div>
+        </div>
+        ${sections.map(([k,l])=>`<a href="javascript:void(0)" data-action="admin-section" data-section="${k}" class="${activeSec===k?'active':''}">${l}</a>`).join("")}
         <a href="javascript:void(0)" data-action="admin-logout" style="color:var(--danger);margin-top:10px;">Log Out</a>
       </aside>
       <main class="admin-main">
-        ${state.adminSection==="dashboard" ? adminDashboardHtml() : ""}
-        ${state.adminSection==="products" ? adminProductsHtml() : ""}
-        ${state.adminSection==="services" ? adminServicesHtml() : ""}
-        ${state.adminSection==="messages" ? adminMessagesHtml() : ""}
-        ${state.adminSection==="content" ? adminContentHtml() : ""}
-        ${state.adminSection==="media" ? adminMediaHtml() : ""}
-        ${state.adminSection==="seo" ? adminSeoHtml() : ""}
-        ${state.adminSection==="settings" ? adminSettingsHtml() : ""}
+        ${activeSec==="dashboard" ? adminDashboardHtml() : ""}
+        ${activeSec==="orders" ? adminOrdersHtml() : ""}
+        ${activeSec==="reports" ? adminReportsHtml() : ""}
+        ${activeSec==="inventory" ? adminInventoryHtml() : ""}
+        ${activeSec==="products" ? adminProductsHtml() : ""}
+        ${activeSec==="services" ? adminServicesHtml() : ""}
+        ${activeSec==="messages" ? adminMessagesHtml() : ""}
+        ${activeSec==="content" ? adminContentHtml() : ""}
+        ${activeSec==="media" ? adminMediaHtml() : ""}
+        ${activeSec==="seo" ? adminSeoHtml() : ""}
+        ${activeSec==="settings" ? adminSettingsHtml() : ""}
       </main>
     </div>
   </div>
@@ -1697,6 +2484,9 @@ function adminHtml(){
 /* ---- Admin: Dashboard ---- */
 function adminDashboardHtml(){
   const unread = DB.messages.length;
+  const inv = inventoryMetrics();
+  const alertsCount = inv.lowStockList.length + inv.outOfStockList.length;
+  const pendingOrders = DB.orders.filter(o => o.status === "pending" || o.status === "confirmed").length;
   return `
     <div class="admin-head">
       <div>
@@ -1705,35 +2495,67 @@ function adminDashboardHtml(){
       </div>
     </div>
 
+    ${pendingOrders ? `
+      <div class="inv-alert-banner" style="border-left-color:var(--accent);">
+        <div>
+          <strong>Pending Orders:</strong> ${pendingOrders} customer order${pendingOrders===1?"":"s"} waiting for confirmation or dispatch.
+        </div>
+        <button class="btn btn--primary btn--sm" data-action="admin-section" data-section="orders">Manage Orders →</button>
+      </div>
+    ` : ""}
+
+    ${alertsCount ? `
+      <div class="inv-alert-banner">
+        <div>
+          <strong>Inventory Alert:</strong> ${inv.outOfStockList.length} out-of-stock and ${inv.lowStockList.length} low-stock SKU${inv.lowStockList.length===1?"":"s"} need restocking.
+        </div>
+        <button class="btn btn--primary btn--sm" data-action="admin-section" data-section="inventory">Open Inventory →</button>
+      </div>
+    ` : ""}
+
     <div class="card-grid" style="margin-bottom:26px;">
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Orders</span>
+        <h2 style="margin:0;">${DB.orders.length}</h2>
+        <p class="helptext">${pendingOrders} pending / confirmed.</p>
+      </div>
       <div class="panel" style="margin:0;">
         <span class="eyebrow">Products</span>
         <h2 style="margin:0;">${DB.products.length}</h2>
-        <p class="helptext">Products currently in the catalog.</p>
+        <p class="helptext">${inv.totalUnits} units across ${inv.trackedSkus} tracked SKUs.</p>
       </div>
       <div class="panel" style="margin:0;">
-        <span class="eyebrow">Services</span>
-        <h2 style="margin:0;">${DB.ppfEntries.length + DB.modifications.length}</h2>
-        <p class="helptext">PPF entries and modifications.</p>
+        <span class="eyebrow">Stock Alerts</span>
+        <h2 style="margin:0;color:${alertsCount ? 'var(--caution)' : 'var(--ok)'};">${alertsCount}</h2>
+        <p class="helptext">${inv.outOfStockList.length} out · ${inv.lowStockList.length} low threshold.</p>
       </div>
+      ${state.userRole === "admin" ? `
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Stock Cost Value</span>
+        <h2 style="margin:0;">${money(inv.costValue)}</h2>
+        <p class="helptext">Retail value: ${money(inv.retailValue)}</p>
+      </div>` : `
       <div class="panel" style="margin:0;">
         <span class="eyebrow">Messages</span>
         <h2 style="margin:0;">${unread}</h2>
         <p class="helptext">Contact enquiries received.</p>
-      </div>
+      </div>`}
     </div>
 
     <div class="panel">
       <h3>Quick Actions</h3>
       <div class="kicker-btn-row">
+        <div class="kicker-btn" data-action="admin-section" data-section="orders">
+          <span class="num">01</span><h3>Manage Orders</h3><p>Confirm dispatch, print invoices &amp; update status.</p>
+        </div>
+        <div class="kicker-btn" data-action="admin-section" data-section="inventory">
+          <span class="num">02</span><h3>Inventory &amp; Stock</h3><p>Adjust quantities, track low stock &amp; receive POs.</p>
+        </div>
         <div class="kicker-btn" data-action="admin-section" data-section="products">
-          <span class="num">01</span><h3>Add Product</h3><p>Manage products shown to customers.</p>
+          <span class="num">03</span><h3>Add Product</h3><p>Manage products, prices &amp; fitments.</p>
         </div>
         <div class="kicker-btn" data-action="admin-section" data-section="services">
-          <span class="num">02</span><h3>Manage Services</h3><p>Manage PPF and modifications.</p>
-        </div>
-        <div class="kicker-btn" data-action="admin-section" data-section="messages">
-          <span class="num">03</span><h3>View Messages</h3><p>Review customer enquiries.</p>
+          <span class="num">04</span><h3>Manage Services</h3><p>Manage PPF and modifications.</p>
         </div>
       </div>
     </div>
@@ -1741,11 +2563,733 @@ function adminDashboardHtml(){
     <div class="panel">
       <h3>Production Roadmap</h3>
       <p class="helptext" style="margin-top:6px;">
-        The next implementation stage will replace the temporary browser storage and
-        demo authentication with Supabase Auth, PostgreSQL and Storage. Until then,
-        this dashboard is a frontend management shell only.
+        Phases 01–07 active: Supabase Auth &amp; RBAC, Inventory Ledger, Online Checkout &amp; Invoices, Cloud CMS/Media, Live Chatbot Backend &amp; Fitment Advisor, Reports &amp; Analytics, Dynamic SEO, and Live Staff Role Management.
       </p>
     </div>
+  `;
+}
+
+/* ---- Admin: Business Analytics & Reports (Phase 06) ---- */
+function computeReportMetrics() {
+  const activeOrders = DB.orders.filter(o => o.status !== "cancelled" && o.status !== "refunded");
+  const grossRevenue = activeOrders.reduce((s, o) => s + Number(o.total || 0), 0);
+  const paidRevenue = activeOrders
+    .filter(o => o.payment_status === "paid")
+    .reduce((s, o) => s + Number(o.total || 0), 0);
+  const avgOrderValue = activeOrders.length ? Math.round(grossRevenue / activeOrders.length) : 0;
+
+  let trackedCostRevenue = 0;
+  let trackedCostTotal = 0;
+  let untrackedLineItems = 0;
+  const skuMap = new Map();
+
+  for (const o of activeOrders) {
+    for (const item of (o.order_items || [])) {
+      const prod = DB.products.find(p => p.id === item.product_id);
+      const qty = Number(item.quantity || 0);
+      const lineTotal = Number(item.line_total || (Number(item.unit_price || 0) * qty));
+      const key = item.product_id || item.product_name || "Unknown Item";
+      const cur = skuMap.get(key) || {
+        productId: item.product_id || "",
+        name: item.product_name || prod?.name || "Unknown Product",
+        sku: item.sku || prod?.sku || "",
+        units: 0,
+        revenue: 0,
+        cost: 0,
+        hasCost: Boolean(prod && prod.costPrice !== null && prod.costPrice !== undefined)
+      };
+      cur.units += qty;
+      cur.revenue += lineTotal;
+      if (prod && prod.costPrice !== null && prod.costPrice !== undefined) {
+        const itemCost = qty * Number(prod.costPrice);
+        cur.cost += itemCost;
+        trackedCostRevenue += lineTotal;
+        trackedCostTotal += itemCost;
+      } else {
+        untrackedLineItems += qty;
+      }
+      skuMap.set(key, cur);
+    }
+  }
+
+  const estGrossProfit = trackedCostRevenue - trackedCostTotal;
+  const estMarginPct = trackedCostRevenue > 0 ? (estGrossProfit / trackedCostRevenue) * 100 : 0;
+  const topProducts = Array.from(skuMap.values()).sort((a, b) => b.revenue - a.revenue);
+
+  const statuses = ["pending", "confirmed", "packed", "shipped", "delivered", "cancelled", "refunded"];
+  const statusBreakdown = statuses.map(st => {
+    const list = DB.orders.filter(o => o.status === st);
+    return {
+      status: st,
+      count: list.length,
+      total: list.reduce((s, o) => s + Number(o.total || 0), 0)
+    };
+  });
+
+  const paymentMethods = ["cod", "bank_transfer"].map(pm => {
+    const list = activeOrders.filter(o => o.payment_method === pm);
+    return {
+      method: pm === "cod" ? "Cash on Delivery" : "Bank Transfer",
+      count: list.length,
+      total: list.reduce((s, o) => s + Number(o.total || 0), 0),
+      paidTotal: list.filter(o => o.payment_status === "paid").reduce((s, o) => s + Number(o.total || 0), 0)
+    };
+  });
+
+  return {
+    totalOrders: DB.orders.length,
+    activeOrderCount: activeOrders.length,
+    grossRevenue,
+    paidRevenue,
+    avgOrderValue,
+    trackedCostRevenue,
+    trackedCostTotal,
+    estGrossProfit,
+    estMarginPct,
+    untrackedLineItems,
+    topProducts,
+    statusBreakdown,
+    paymentMethods
+  };
+}
+
+function adminReportsHtml() {
+  if (state.userRole !== "admin") {
+    return `<div class="panel"><div class="empty-state">Business financial reports are restricted to Admin users.</div></div>`;
+  }
+  const rep = computeReportMetrics();
+  const inv = inventoryMetrics();
+
+  return `
+    <div class="admin-head">
+      <div>
+        <span class="eyebrow">Business Intelligence</span>
+        <h2 style="margin:0;">Reports &amp; Analytics</h2>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn--ghost btn--sm" data-action="export-sales-csv">⬇ Export Sales CSV</button>
+        <button class="btn btn--primary btn--sm" data-action="export-top-products-csv">⬇ Export Top Products CSV</button>
+      </div>
+    </div>
+
+    <div class="card-grid" style="margin-bottom:20px;">
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Gross Sales (Active)</span>
+        <h2 style="margin:0;">${money(rep.grossRevenue)}</h2>
+        <p class="helptext">${rep.activeOrderCount} non-cancelled of ${rep.totalOrders} total orders.</p>
+      </div>
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Collected / Paid</span>
+        <h2 style="margin:0;color:var(--ok);">${money(rep.paidRevenue)}</h2>
+        <p class="helptext">Outstanding COD/unpaid: ${money(Math.max(0, rep.grossRevenue - rep.paidRevenue))}</p>
+      </div>
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Average Order Value</span>
+        <h2 style="margin:0;">${money(rep.avgOrderValue)}</h2>
+        <p class="helptext">Across confirmed &amp; active customer orders.</p>
+      </div>
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Est. Gross Profit</span>
+        <h2 style="margin:0;color:${rep.estGrossProfit >= 0 ? 'var(--ok)' : 'var(--danger)'};">${money(rep.estGrossProfit)}</h2>
+        <p class="helptext">
+          ${rep.trackedCostRevenue > 0 ? `Margin: ${rep.estMarginPct.toFixed(1)}% on cost-tracked SKUs.` : "Add SKU cost prices in Inventory to calculate profit."}
+          ${rep.untrackedLineItems > 0 ? ` (${rep.untrackedLineItems} sold units lack cost price.)` : ""}
+        </p>
+      </div>
+    </div>
+
+    <div class="split-2" style="margin-bottom:20px;">
+      <div class="panel" style="margin:0;">
+        <div class="admin-head" style="margin-bottom:10px;">
+          <div>
+            <span class="eyebrow">Pipeline</span>
+            <h3 style="margin:0;">Order Status Funnel</h3>
+          </div>
+          <span class="badge">${rep.totalOrders} orders</span>
+        </div>
+        <div style="display:grid;gap:10px;">
+          ${rep.statusBreakdown.map(s => {
+            const pct = rep.totalOrders ? Math.round((s.count / rep.totalOrders) * 100) : 0;
+            return `
+              <div>
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.86rem;margin-bottom:4px;">
+                  <span><strong style="text-transform:uppercase;letter-spacing:0.04em;">${esc(s.status)}</strong> · ${s.count} order${s.count===1?"":"s"} (${pct}%)</span>
+                  <span style="font-family:var(--mono);font-weight:700;">${money(s.total)}</span>
+                </div>
+                <div style="height:7px;border-radius:999px;background:var(--line);overflow:hidden;">
+                  <div style="height:100%;width:${pct}%;background:${(s.status==="cancelled"||s.status==="refunded") ? "var(--danger)" : (s.status==="delivered" ? "var(--ok)" : "var(--accent)")};"></div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+
+      <div class="panel" style="margin:0;">
+        <div class="admin-head" style="margin-bottom:10px;">
+          <div>
+            <span class="eyebrow">Payments &amp; Stock Capital</span>
+            <h3 style="margin:0;">Channel &amp; Inventory Snapshot</h3>
+          </div>
+        </div>
+        <table class="admin-table" style="margin-bottom:14px;">
+          <thead>
+            <tr><th>Method</th><th>Orders</th><th>Gross</th><th>Paid</th></tr>
+          </thead>
+          <tbody>
+            ${rep.paymentMethods.map(pm => `
+              <tr>
+                <td><strong>${esc(pm.method)}</strong></td>
+                <td>${pm.count}</td>
+                <td>${money(pm.total)}</td>
+                <td style="color:var(--ok);font-weight:700;">${money(pm.paidTotal)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+        <div style="padding:12px;border:1px solid var(--line);border-radius:10px;display:grid;gap:6px;font-size:0.86rem;">
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--muted);">Warehouse Stock Cost Valuation</span>
+            <strong>${money(inv.costValue)}</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--muted);">Warehouse Retail Valuation</span>
+            <strong>${money(inv.retailValue)}</strong>
+          </div>
+          <div style="display:flex;justify-content:space-between;">
+            <span style="color:var(--muted);">Potential Unrealized Stock Margin</span>
+            <strong style="color:var(--ok);">${money(Math.max(0, inv.retailValue - inv.costValue))}</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="admin-head" style="margin-bottom:12px;">
+        <div>
+          <span class="eyebrow">Catalog Performance</span>
+          <h3 style="margin:0;">Top-Selling Products</h3>
+        </div>
+        <span class="badge">${rep.topProducts.length} SKUs sold</span>
+      </div>
+      ${rep.topProducts.length ? `
+        <div style="overflow-x:auto;">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>SKU</th>
+                <th>Units Sold</th>
+                <th>Revenue</th>
+                <th>Est. Profit</th>
+                <th>Live Stock</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rep.topProducts.slice(0, 20).map(item => {
+                const liveProd = DB.products.find(p => p.id === item.productId);
+                const stk = liveProd ? productStockStatus(liveProd) : null;
+                const profit = item.hasCost ? (item.revenue - item.cost) : null;
+                return `
+                  <tr>
+                    <td><strong>${esc(item.name)}</strong></td>
+                    <td style="font-family:var(--mono);font-size:0.82rem;">${esc(item.sku || "—")}</td>
+                    <td><strong>${item.units}</strong></td>
+                    <td><strong>${money(item.revenue)}</strong></td>
+                    <td style="color:${profit === null ? 'var(--muted)' : (profit >= 0 ? 'var(--ok)' : 'var(--danger)')};">
+                      ${profit === null ? "No cost set" : money(profit)}
+                    </td>
+                    <td>${stk ? `<span class="stock-pill ${stk.cls}">${esc(stk.label)}</span>` : '<span class="helptext">Removed</span>'}</td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : `<div class="empty-state">No product line items recorded in active orders yet.</div>`}
+    </div>
+  `;
+}
+
+/* ---- Admin: Orders Management (Phase 03) ---- */
+function adminOrdersHtml() {
+  const isAdmin = state.userRole === "admin";
+  const filter = state.orderStatusFilter || "all";
+  const q = String(state.orderSearch || "").trim().toLowerCase();
+
+  const filtered = DB.orders.filter(o => {
+    if (filter !== "all" && o.status !== filter) return false;
+    if (!q) return true;
+    const addr = o.shipping_address || {};
+    return [o.order_number, o.customer_name, o.customer_phone, o.customer_email, addr.city, o.vehicle_info]
+      .join(" ")
+      .toLowerCase()
+      .includes(q);
+  });
+
+  const selected = state.selectedOrderId
+    ? DB.orders.find(o => o.id === state.selectedOrderId)
+    : null;
+
+  const grossRevenue = DB.orders
+    .filter(o => o.status !== "cancelled" && o.status !== "refunded")
+    .reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+  const pendingCount = DB.orders.filter(o => o.status === "pending" || o.status === "confirmed").length;
+  const statuses = ["all","pending","confirmed","processing","shipped","delivered","cancelled","refunded"];
+
+  return `
+    <div class="admin-head">
+      <div>
+        <span class="eyebrow">Sales &amp; Fulfillment</span>
+        <h2 style="margin:0;">Orders</h2>
+      </div>
+      <button class="btn btn--ghost btn--sm" type="button" data-action="refresh-orders">↻ Refresh Orders</button>
+    </div>
+
+    <div class="card-grid" style="margin-bottom:22px;">
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Total Orders</span>
+        <h2 style="margin:0;">${DB.orders.length}</h2>
+        <p class="helptext">Recorded storefront orders.</p>
+      </div>
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Active Queue</span>
+        <h2 style="margin:0;color:var(--caution);">${pendingCount}</h2>
+        <p class="helptext">Pending or awaiting dispatch.</p>
+      </div>
+      ${isAdmin ? `
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Order Volume</span>
+        <h2 style="margin:0;">${money(grossRevenue)}</h2>
+        <p class="helptext">Excludes cancelled &amp; refunded orders.</p>
+      </div>` : ""}
+    </div>
+
+    ${selected ? `
+      <div class="panel" style="border-color:var(--accent);">
+        <div class="admin-head" style="margin-bottom:14px;">
+          <div>
+            <span class="eyebrow">Order Inspector</span>
+            <h3 style="margin:0;">${esc(selected.order_number)} · ${esc(selected.customer_name)}</h3>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn--ghost btn--sm" type="button" data-action="print-invoice" data-id="${escAttr(selected.id)}">🖨 Print Invoice</button>
+            <button class="btn btn--ghost btn--sm" type="button" data-action="close-order-detail">Close</button>
+          </div>
+        </div>
+        <div class="form-grid" style="margin-bottom:16px;">
+          <div class="panel" style="margin:0;padding:16px;">
+            <span class="eyebrow">Customer &amp; Delivery</span>
+            <div><strong>${esc(selected.customer_name)}</strong> · ${esc(selected.customer_phone)}</div>
+            ${selected.customer_email ? `<div class="helptext" style="margin:2px 0;">${esc(selected.customer_email)}</div>` : ""}
+            <div style="margin-top:6px;">${esc([selected.shipping_address?.address, selected.shipping_address?.city].filter(Boolean).join(", ") || "—")}</div>
+            ${selected.vehicle_info ? `<div class="helptext" style="margin-top:6px;">Vehicle: <strong>${esc(selected.vehicle_info)}</strong></div>` : ""}
+            ${selected.notes ? `<div class="helptext" style="margin-top:4px;">Notes: ${esc(selected.notes)}</div>` : ""}
+          </div>
+          <div class="panel" style="margin:0;padding:16px;">
+            <span class="eyebrow">Status &amp; Payment</span>
+            <form data-form="update-order-status">
+              <input type="hidden" name="orderId" value="${escAttr(selected.id)}">
+              <div class="field" style="margin-bottom:10px;">
+                <label>Order Status (cancelling auto-restocks)</label>
+                <select name="status">
+                  ${["pending","confirmed","processing","shipped","delivered","cancelled","refunded"].map(st => `<option value="${st}" ${selected.status===st?"selected":""}>${st.toUpperCase()}</option>`).join("")}
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:12px;">
+                <label>Payment Status (${esc(String(selected.payment_method || "cod").toUpperCase())})</label>
+                <select name="paymentStatus">
+                  ${["pending","paid","failed","refunded"].map(ps => `<option value="${ps}" ${selected.payment_status===ps?"selected":""}>${ps.toUpperCase()}</option>`).join("")}
+                </select>
+              </div>
+              <button class="btn btn--primary btn--sm" type="submit">Update Order</button>
+            </form>
+          </div>
+        </div>
+        <div style="overflow:auto;">
+          <table class="admin-table">
+            <thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Unit Price</th><th>Line Total</th></tr></thead>
+            <tbody>
+              ${(selected.order_items || []).map(it => `
+                <tr>
+                  <td><strong>${esc(it.product_name)}</strong></td>
+                  <td style="font-family:var(--mono);font-size:.78rem;">${esc(it.sku || "—")}</td>
+                  <td>${it.quantity}</td>
+                  <td>${money(it.unit_price)}</td>
+                  <td>${money(it.total_price)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div style="text-align:right;margin-top:12px;">
+          <span class="helptext">Subtotal: ${money(selected.subtotal)} · Shipping: ${Number(selected.shipping_fee)===0?"FREE":money(selected.shipping_fee)} · </span>
+          <strong>Total: ${money(selected.total)}</strong>
+        </div>
+      </div>
+    ` : ""}
+
+    <div class="panel">
+      <div class="admin-head" style="margin-bottom:14px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${statuses.map(s => `<button class="btn btn--sm ${filter===s?"btn--primary":"btn--ghost"}" type="button" data-action="order-status-filter" data-status="${s}">${s === "all" ? `All (${DB.orders.length})` : s}</button>`).join("")}
+        </div>
+        <input id="orderSearch" type="search" value="${escAttr(state.orderSearch || "")}" placeholder="Search order #, name, phone, city…" style="max-width:270px;background:var(--surface-2);color:var(--white);border:1px solid var(--line);padding:9px 12px;border-radius:4px;">
+      </div>
+
+      ${filtered.length ? `
+        <div style="overflow:auto;">
+          <table class="admin-table">
+            <thead><tr><th>Order #</th><th>Customer</th><th>City / Vehicle</th><th>Total</th><th>Status</th><th>Payment</th><th>Date</th><th></th></tr></thead>
+            <tbody>
+              ${filtered.map(o => `
+                <tr>
+                  <td><strong>${esc(o.order_number)}</strong></td>
+                  <td><div>${esc(o.customer_name)}</div><div class="helptext" style="margin:2px 0 0;">${esc(o.customer_phone)}</div></td>
+                  <td><div>${esc(o.shipping_address?.city || "—")}</div><div class="helptext" style="margin:2px 0 0;">${esc(o.vehicle_info || "")}</div></td>
+                  <td><strong>${money(o.total)}</strong></td>
+                  <td><span class="badge">${esc(o.status)}</span></td>
+                  <td><span class="badge">${esc(o.payment_status)}</span></td>
+                  <td style="font-family:var(--mono);font-size:.74rem;">${new Date(o.created_at).toLocaleDateString()}</td>
+                  <td class="row-actions">
+                    <button class="btn btn--primary btn--sm" type="button" data-action="select-order" data-id="${escAttr(o.id)}">Manage</button>
+                    <button class="btn btn--ghost btn--sm" type="button" data-action="print-invoice" data-id="${escAttr(o.id)}">Invoice</button>
+                  </td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : `<div class="empty-state">No orders found for this filter.</div>`}
+    </div>
+  `;
+}
+
+/* ---- Admin: Inventory Management (Phase 02) ---- */
+function adminInventoryHtml() {
+  const inv = inventoryMetrics();
+  const tab = state.invTab || "stock";
+  const isAdmin = state.userRole === "admin";
+  const q = String(state.invSearch || "").trim().toLowerCase();
+  const filter = state.invFilter || "all";
+
+  const filteredProducts = DB.products.filter(p => {
+    const stk = productStockStatus(p);
+    if (filter === "low" && stk.code !== "low") return false;
+    if (filter === "out" && stk.code !== "out") return false;
+    if (filter === "untracked" && stk.code !== "untracked") return false;
+    if (!q) return true;
+    return [p.name, p.sku, p.barcode, p.warehouseBin, p.brand, p.category]
+      .join(" ")
+      .toLowerCase()
+      .includes(q);
+  });
+
+  const adjusting = state.adjustingProductId
+    ? DB.products.find(p => p.id === state.adjustingProductId)
+    : null;
+
+  const editingSup = state.editingSupplierId
+    ? DB.suppliers.find(s => s.id === state.editingSupplierId)
+    : null;
+
+  const supplierName = (id) => DB.suppliers.find(s => s.id === id)?.name || "—";
+  const productName = (id) => DB.products.find(p => p.id === id)?.name || "Deleted / Unknown Product";
+
+  return `
+    <div class="admin-head">
+      <div>
+        <span class="eyebrow">Operations &amp; Warehouse</span>
+        <h2 style="margin:0;">Inventory Management</h2>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn--ghost btn--sm" type="button" data-action="refresh-inventory">↻ Refresh</button>
+        <button class="btn btn--primary btn--sm" type="button" data-action="export-inventory-csv">⬇ Export CSV</button>
+      </div>
+    </div>
+
+    <div class="card-grid" style="margin-bottom:22px;">
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Catalog &amp; Units</span>
+        <h2 style="margin:0;">${inv.totalUnits}</h2>
+        <p class="helptext">Units across ${inv.trackedSkus}/${inv.totalSkus} tracked SKUs.</p>
+      </div>
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Low Stock</span>
+        <h2 style="margin:0;color:var(--caution);">${inv.lowStockList.length}</h2>
+        <p class="helptext">At or below alert threshold.</p>
+      </div>
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Out of Stock</span>
+        <h2 style="margin:0;color:var(--danger);">${inv.outOfStockList.length}</h2>
+        <p class="helptext">Immediate restock needed.</p>
+      </div>
+      ${isAdmin ? `
+      <div class="panel" style="margin:0;">
+        <span class="eyebrow">Inventory Valuation</span>
+        <h2 style="margin:0;">${money(inv.costValue)}</h2>
+        <p class="helptext">Retail potential: ${money(inv.retailValue)}</p>
+      </div>` : ""}
+    </div>
+
+    <div class="subtab-row" style="flex-wrap:wrap;">
+      <button class="btn ${tab==="stock"?"btn--primary":"btn--ghost"}" data-action="inv-tab" data-tab="stock">Stock Control</button>
+      <button class="btn ${tab==="movements"?"btn--primary":"btn--ghost"}" data-action="inv-tab" data-tab="movements">Stock Ledger (${DB.inventoryMovements.length})</button>
+      ${isAdmin ? `<button class="btn ${tab==="po"?"btn--primary":"btn--ghost"}" data-action="inv-tab" data-tab="po">Receive PO (${DB.purchaseOrders.length})</button>` : ""}
+      ${isAdmin ? `<button class="btn ${tab==="suppliers"?"btn--primary":"btn--ghost"}" data-action="inv-tab" data-tab="suppliers">Suppliers (${DB.suppliers.length})</button>` : ""}
+    </div>
+
+    ${tab === "stock" ? `
+      ${adjusting ? `
+        <div class="panel" style="border-color:var(--accent);">
+          <div class="admin-head" style="margin-bottom:14px;">
+            <div>
+              <span class="eyebrow">Atomic Stock Adjustment</span>
+              <h3 style="margin:0;">${esc(adjusting.name)} <span class="badge">${esc(adjusting.sku || "No SKU")}</span></h3>
+            </div>
+            <button class="btn btn--ghost btn--sm" type="button" data-action="cancel-adjust-stock">Close</button>
+          </div>
+          <p class="helptext">Current Stock: <strong>${adjusting.stock === null ? "Untracked (0 base)" : adjusting.stock} ${esc(adjusting.unit || "pcs")}</strong> · Low Alert Threshold: <strong>${adjusting.lowStockThreshold ?? 5}</strong></p>
+          <form data-form="adjust-stock">
+            <input type="hidden" name="productId" value="${escAttr(adjusting.id)}">
+            <div class="form-grid">
+              <div class="field">
+                <label>Direction &amp; Reason</label>
+                <select name="reason" required>
+                  <option value="restock">+ Stock In (Restock / Purchase)</option>
+                  <option value="return">+ Customer Return</option>
+                  <option value="adjustment">+ Manual Count Increase</option>
+                  <option value="damage">- Damaged / Spoiled (Deduct)</option>
+                  <option value="sale">- Offline / Counter Sale (Deduct)</option>
+                  <option value="manual_out">- Manual Count Decrease (Deduct)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Quantity (units)</label>
+                <input type="number" name="quantity" min="1" step="1" required placeholder="e.g. 10">
+              </div>
+              ${isAdmin ? `
+              <div class="field">
+                <label>Unit Cost PKR (optional, updates cost on restock)</label>
+                <input type="number" name="unitCost" min="0" step="0.01" value="${adjusting.costPrice ?? ""}" placeholder="Cost per unit">
+              </div>` : ""}
+              <div class="field">
+                <label>Reference / Bill #</label>
+                <input type="text" name="reference" placeholder="e.g. INV-402 or PO-001">
+              </div>
+              <div class="field full">
+                <label>Notes</label>
+                <input type="text" name="notes" placeholder="Reason or bin transfer notes…">
+              </div>
+            </div>
+            <button class="btn btn--primary" type="submit">Apply Stock Update</button>
+          </form>
+        </div>
+      ` : ""}
+
+      <div class="panel">
+        <div class="admin-head" style="margin-bottom:14px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn--sm ${filter==="all"?"btn--primary":"btn--ghost"}" data-action="inv-filter" data-filter="all">All (${inv.totalSkus})</button>
+            <button class="btn btn--sm ${filter==="low"?"btn--primary":"btn--ghost"}" data-action="inv-filter" data-filter="low">Low Stock (${inv.lowStockList.length})</button>
+            <button class="btn btn--sm ${filter==="out"?"btn--primary":"btn--ghost"}" data-action="inv-filter" data-filter="out">Out (${inv.outOfStockList.length})</button>
+            <button class="btn btn--sm ${filter==="untracked"?"btn--primary":"btn--ghost"}" data-action="inv-filter" data-filter="untracked">Untracked (${inv.untrackedList.length})</button>
+          </div>
+          <input id="invSearch" type="search" value="${escAttr(state.invSearch || "")}" placeholder="Search SKU, barcode, bin, name…" style="max-width:270px;background:var(--surface-2);color:var(--white);border:1px solid var(--line);padding:9px 12px;border-radius:4px;">
+        </div>
+
+        ${filteredProducts.length ? `
+          <div style="overflow:auto;">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>Product / SKU</th>
+                  <th>Bin / Unit</th>
+                  ${isAdmin ? `<th>Cost / Retail / Margin</th>` : `<th>Retail</th>`}
+                  <th>Stock / Alert</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${filteredProducts.map(p => {
+                  const stk = productStockStatus(p);
+                  const hasCost = p.costPrice !== null && p.costPrice !== undefined && Number(p.price) > 0;
+                  const marginPct = hasCost ? Math.round(((Number(p.price) - Number(p.costPrice)) / Number(p.price)) * 100) : null;
+                  return `
+                    <tr>
+                      <td>
+                        <strong>${esc(p.name)}</strong>
+                        <div class="helptext" style="margin:2px 0 0;">${esc(p.sku || "—")}${p.barcode ? ` · Barcode: ${esc(p.barcode)}` : ""}${p.supplierId ? ` · ${esc(supplierName(p.supplierId))}` : ""}</div>
+                      </td>
+                      <td>
+                        <div>${esc(p.warehouseBin || "—")}</div>
+                        <div class="helptext" style="margin:2px 0 0;">${esc(p.unit || "pcs")}</div>
+                      </td>
+                      ${isAdmin ? `
+                        <td>
+                          <div>Cost: ${p.costPrice !== null ? money(p.costPrice) : "—"}</div>
+                          <div class="helptext" style="margin:2px 0 0;">Sale: ${money(p.price)}${marginPct !== null ? ` · <strong>${marginPct}%</strong>` : ""}</div>
+                        </td>` : `<td>${money(p.price)}</td>`}
+                      <td>
+                        <strong>${p.stock === null ? "—" : p.stock}</strong>
+                        <span class="helptext" style="margin:0;"> / alert ≤ ${p.lowStockThreshold ?? 5}</span>
+                      </td>
+                      <td><span class="stock-pill ${stk.cls}">${esc(stk.label)}</span></td>
+                      <td class="row-actions">
+                        <button class="btn btn--primary btn--sm" type="button" data-action="open-adjust-stock" data-id="${escAttr(p.id)}">Adjust Stock</button>
+                      </td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="empty-state">No inventory items match this filter.</div>`}
+      </div>
+    ` : ""}
+
+    ${tab === "movements" ? `
+      <div class="panel">
+        <div class="admin-head" style="margin-bottom:14px;">
+          <div>
+            <h3 style="margin:0;">Immutable Stock Movement Ledger</h3>
+            <p class="helptext" style="margin:4px 0 0;">Every stock increase, sale deduction, damage write-off, and adjustment is recorded automatically.</p>
+          </div>
+        </div>
+        ${DB.inventoryMovements.length ? `
+          <div style="overflow:auto;">
+            <table class="admin-table">
+              <thead><tr><th>Date</th><th>Product</th><th>Reason</th><th>Change</th><th>Before → After</th><th>Ref / Notes</th></tr></thead>
+              <tbody>
+                ${DB.inventoryMovements.map(m => `
+                  <tr>
+                    <td style="font-family:var(--mono);font-size:.74rem;">${new Date(m.created_at).toLocaleString()}</td>
+                    <td><strong>${esc(productName(m.product_id))}</strong></td>
+                    <td><span class="badge">${esc(m.reason)}</span></td>
+                    <td style="font-weight:700;color:${m.change_qty >= 0 ? 'var(--ok)' : 'var(--danger)'};">${m.change_qty >= 0 ? `+${m.change_qty}` : m.change_qty}</td>
+                    <td style="font-family:var(--mono);font-size:.8rem;">${m.previous_stock} → ${m.new_stock}</td>
+                    <td>
+                      <div>${esc(m.reference_code || "—")}</div>
+                      ${m.notes ? `<div class="helptext" style="margin:2px 0 0;">${esc(m.notes)}</div>` : ""}
+                    </td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="empty-state">No stock movements logged yet. Adjust any product's stock to start the ledger.</div>`}
+      </div>
+    ` : ""}
+
+    ${tab === "po" && isAdmin ? `
+      <div class="panel">
+        <h3>Receive Purchase Order (Restock from Supplier)</h3>
+        <p class="helptext">Creates a Purchase Order record, updates product stock atomically, updates product cost price, and logs a restock movement.</p>
+        <form data-form="receive-po">
+          <div class="form-grid">
+            <div class="field">
+              <label>Supplier</label>
+              <select name="supplierId">
+                <option value="">Direct / Unlisted Supplier</option>
+                ${DB.suppliers.map(s => `<option value="${escAttr(s.id)}">${esc(s.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>PO / Invoice Number</label>
+              <input type="text" name="poNumber" placeholder="Auto-generated if blank">
+            </div>
+            <div class="field">
+              <label>Product</label>
+              <select name="productId" required>
+                <option value="">Select product…</option>
+                ${DB.products.map(p => `<option value="${escAttr(p.id)}">${esc(p.name)} (${esc(p.sku || "No SKU")}) — Stock: ${p.stock ?? "—"}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>Quantity Received</label>
+              <input type="number" name="quantity" min="1" step="1" required placeholder="e.g. 20">
+            </div>
+            <div class="field">
+              <label>Unit Cost (PKR)</label>
+              <input type="number" name="unitCost" min="0" step="0.01" required placeholder="Wholesale unit cost">
+            </div>
+            <div class="field">
+              <label>Notes</label>
+              <input type="text" name="notes" placeholder="Batch / delivery notes">
+            </div>
+          </div>
+          <button class="btn btn--primary" type="submit">Receive Stock &amp; Save PO</button>
+        </form>
+      </div>
+
+      <div class="panel">
+        <h3>Recent Purchase Orders (${DB.purchaseOrders.length})</h3>
+        ${DB.purchaseOrders.length ? `
+          <div style="overflow:auto;">
+            <table class="admin-table">
+              <thead><tr><th>PO #</th><th>Supplier</th><th>Status</th><th>Total Cost</th><th>Received At</th></tr></thead>
+              <tbody>
+                ${DB.purchaseOrders.map(po => `
+                  <tr>
+                    <td><strong>${esc(po.po_number)}</strong></td>
+                    <td>${esc(supplierName(po.supplier_id))}</td>
+                    <td><span class="badge">${esc(po.status)}</span></td>
+                    <td>${money(po.total_cost)}</td>
+                    <td style="font-family:var(--mono);font-size:.75rem;">${po.received_at ? new Date(po.received_at).toLocaleString() : "—"}</td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="empty-state">No purchase orders recorded yet.</div>`}
+      </div>
+    ` : ""}
+
+    ${tab === "suppliers" && isAdmin ? `
+      <div class="panel">
+        <h3>${editingSup ? "Edit Supplier" : "Add Supplier"}</h3>
+        <form data-form="supplier">
+          <input type="hidden" name="id" value="${editingSup ? escAttr(editingSup.id) : ""}">
+          <div class="form-grid">
+            <div class="field"><label>Supplier / Vendor Name</label><input type="text" name="name" required value="${editingSup ? escAttr(editingSup.name) : ""}" placeholder="e.g. Lahore Auto Imports"></div>
+            <div class="field"><label>Contact Person</label><input type="text" name="contactPerson" value="${editingSup ? escAttr(editingSup.contact_person || "") : ""}"></div>
+            <div class="field"><label>Phone</label><input type="text" name="phone" value="${editingSup ? escAttr(editingSup.phone || "") : ""}" placeholder="+92 3xx xxxxxxx"></div>
+            <div class="field"><label>Email</label><input type="email" name="email" value="${editingSup ? escAttr(editingSup.email || "") : ""}"></div>
+            <div class="field full"><label>Address / Notes</label><input type="text" name="address" value="${editingSup ? escAttr(editingSup.address || "") : ""}"></div>
+          </div>
+          <div style="display:flex;gap:10px;">
+            <button class="btn btn--primary" type="submit">${editingSup ? "Save Supplier" : "Add Supplier"}</button>
+            ${editingSup ? `<button class="btn btn--ghost" type="button" data-action="cancel-edit-supplier">Cancel</button>` : ""}
+          </div>
+        </form>
+      </div>
+
+      <div class="panel">
+        <h3>Supplier Directory (${DB.suppliers.length})</h3>
+        ${DB.suppliers.length ? `
+          <div style="overflow:auto;">
+            <table class="admin-table">
+              <thead><tr><th>Name</th><th>Contact</th><th>Phone / Email</th><th>Address</th><th></th></tr></thead>
+              <tbody>
+                ${DB.suppliers.map(s => `
+                  <tr>
+                    <td><strong>${esc(s.name)}</strong></td>
+                    <td>${esc(s.contact_person || "—")}</td>
+                    <td><div>${esc(s.phone || "—")}</div><div class="helptext" style="margin:2px 0 0;">${esc(s.email || "")}</div></td>
+                    <td>${esc(s.address || "—")}</td>
+                    <td class="row-actions">
+                      <button class="btn btn--ghost btn--sm" type="button" data-action="edit-supplier" data-id="${escAttr(s.id)}">Edit</button>
+                      <button class="btn btn--danger btn--sm" type="button" data-action="delete-supplier" data-id="${escAttr(s.id)}">Delete</button>
+                    </td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="empty-state">No suppliers added yet.</div>`}
+      </div>
+    ` : ""}
   `;
 }
 
@@ -2022,30 +3566,174 @@ function adminMediaHtml(){
 
 /* ---- Admin: SEO ---- */
 function adminSeoHtml(){
+  const seo = DB.seoSettings || {};
+  const originPreview = (seo.canonicalBase || (typeof window !== "undefined" ? window.location.origin : "https://shehshahmotors.com")).replace(/\/+$/, "");
+  const previewTitle = seo.siteTitle || "Shehshah Motors — Genuine Auto Parts, PPF & Custom Builds";
+  const previewDesc = seo.defaultDescription || "Genuine car accessories, paint protection film (PPF), and vehicle modifications.";
+  const mediaImages = DB.media.filter(m => m.type === "image" && m.url);
+
   return `
-    <div class="admin-head"><h2 style="margin:0;">SEO</h2></div>
+    <div class="admin-head">
+      <div>
+        <span class="eyebrow">Search &amp; Social Metadata</span>
+        <h2 style="margin:0;">SEO Manager</h2>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn--ghost btn--sm" data-action="export-robots-txt">⬇ Download robots.txt</button>
+        <button class="btn btn--primary btn--sm" data-action="export-sitemap-xml">⬇ Download sitemap.xml</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:18px;">
+      <span class="eyebrow">Live Search Snippet Preview</span>
+      <div style="margin-top:8px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);">
+        <div style="font-size:0.78rem;color:var(--ok);font-family:var(--mono);word-break:break-all;">${esc(originPreview)}</div>
+        <div style="font-size:1.05rem;font-weight:700;margin:4px 0;color:var(--text);">${esc(previewTitle)}</div>
+        <div style="font-size:0.86rem;color:var(--muted);line-height:1.5;">${esc(previewDesc)}</div>
+      </div>
+    </div>
+
     <div class="panel">
-      <h3>Search Engine Settings</h3>
-      <p class="helptext" style="margin-top:6px;">
-        Page titles, meta descriptions, canonical URLs and social sharing metadata will
-        be managed here during the production SEO phase.
+      <h3>Global Search Engine &amp; Open Graph Settings</h3>
+      <p class="helptext" style="margin-top:4px;margin-bottom:14px;">
+        Updates live page titles, meta descriptions, social sharing Open Graph tags, canonical URLs, and Product JSON-LD structured data synced to Supabase.
       </p>
-      <button class="btn btn--ghost" type="button" disabled>SEO Manager — Coming Next</button>
+      <form data-form="seo-settings">
+        <div class="form-grid">
+          <div class="field">
+            <label>Default Site Title</label>
+            <input type="text" name="siteTitle" value="${escAttr(seo.siteTitle || "")}" required>
+          </div>
+          <div class="field">
+            <label>Canonical Base URL (Optional)</label>
+            <input type="url" name="canonicalBase" value="${escAttr(seo.canonicalBase || "")}" placeholder="https://shehshahmotors.com">
+          </div>
+          <div class="field">
+            <label>Robots Indexing Directive</label>
+            <select name="robots">
+              <option value="index, follow" ${seo.robots === "index, follow" ? "selected" : ""}>index, follow (Public Search Indexed)</option>
+              <option value="noindex, nofollow" ${seo.robots === "noindex, nofollow" ? "selected" : ""}>noindex, nofollow (Staging / Private)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Default Social Share (OG) Image URL</label>
+            <input type="text" name="ogImage" value="${escAttr(seo.ogImage || "")}" placeholder="https://... or select from Media">
+            ${mediaImages.length ? `
+              <select style="margin-top:6px;" onchange="if(this.value){ this.previousElementSibling.value = this.value; }">
+                <option value="">— Quick fill from Media Library —</option>
+                ${mediaImages.slice(0, 30).map(m => `<option value="${escAttr(m.url)}">${esc(m.name)} (${esc(m.category)})</option>`).join("")}
+              </select>
+            ` : ""}
+          </div>
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>Meta Keywords (comma separated)</label>
+          <input type="text" name="keywords" value="${escAttr(seo.keywords || "")}" placeholder="car accessories, auto parts, PPF, modifications">
+        </div>
+        <div class="field" style="margin-top:10px;">
+          <label>Default Meta Description (recommended 120–160 characters)</label>
+          <textarea name="defaultDescription" rows="3" required>${esc(seo.defaultDescription || "")}</textarea>
+        </div>
+        <div style="margin-top:14px;display:flex;gap:10px;align-items:center;">
+          <button class="btn btn--primary" type="submit">Save SEO Settings</button>
+          <span class="helptext">Changes apply immediately across storefront &amp; product detail pages.</span>
+        </div>
+      </form>
     </div>
   `;
 }
 
-/* ---- Admin: Settings ---- */
+/* ---- Admin: Settings & Live Staff/Role Management (Phase 06) ---- */
 function adminSettingsHtml(){
+  const profiles = DB.staffProfiles || [];
+  const activeAdmins = profiles.filter(p => p.role === "admin" && p.is_active !== false).length;
+  const activeStaff = profiles.filter(p => p.role === "staff" && p.is_active !== false).length;
+
   return `
-    <div class="admin-head"><h2 style="margin:0;">Settings</h2></div>
-    <div class="panel">
-      <h3>System Settings</h3>
+    <div class="admin-head">
+      <div>
+        <span class="eyebrow">Security &amp; Access</span>
+        <h2 style="margin:0;">Settings &amp; Staff Roles</h2>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span class="badge">${esc((state.userRole || "guest").toUpperCase())}</span>
+        <button class="btn btn--ghost btn--sm" data-action="refresh-staff-profiles">↻ Refresh Users</button>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-bottom:18px;">
+      <h3>Authenticated Session</h3>
       <p class="helptext" style="margin-top:6px;">
-        Authentication, admin roles, business settings and security controls will be
-        connected here after the production backend is added.
+        Signed in as <strong>${esc(state.user?.email || "—")}</strong> with role
+        <strong>${esc(state.userRole || "none")}</strong>. Access is enforced via Supabase Auth and database Row-Level Security.
       </p>
-      <button class="btn btn--ghost" type="button" disabled>Settings Manager — Coming Next</button>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:0.86rem;">
+        <span><strong>${activeAdmins}</strong> Active Admin${activeAdmins===1?"":"s"}</span>
+        <span><strong>${activeStaff}</strong> Active Staff</span>
+        <span><strong>${profiles.length}</strong> Total Registered Profiles</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="admin-head" style="margin-bottom:10px;">
+        <div>
+          <span class="eyebrow">Role-Based Access Control</span>
+          <h3 style="margin:0;">Staff &amp; User Role Manager</h3>
+        </div>
+        <span class="badge">${profiles.length} users</span>
+      </div>
+      <p class="helptext" style="margin-bottom:14px;">
+        Promote registered Supabase users between <code>customer</code>, <code>staff</code> (orders, inventory, products, services, messages), and <code>admin</code> (full financial reports, CMS, SEO &amp; role control), or deactivate compromised accounts. To onboard a new team member, create their login in Supabase Authentication → Users and click <strong>Refresh Users</strong>.
+      </p>
+
+      ${profiles.length ? `
+        <div style="overflow-x:auto;">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>User / Email</th>
+                <th>Full Name</th>
+                <th>Role</th>
+                <th>Active</th>
+                <th>Joined</th>
+                <th>Update</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${profiles.map(p => {
+                const isSelf = state.user && p.id === state.user.id;
+                const joined = p.created_at ? new Date(p.created_at).toLocaleDateString() : "—";
+                return `
+                  <tr>
+                    <td>
+                      <strong>${esc(p.email || "No email synced")}</strong>
+                      ${isSelf ? ` <span class="badge" style="margin-left:6px;">You</span>` : ""}
+                      <div class="helptext" style="font-family:var(--mono);font-size:0.74rem;">${esc(p.id)}</div>
+                    </td>
+                    <td>${esc(p.full_name || "—")}</td>
+                    <td colspan="4" style="padding:6px 8px;">
+                      <form data-form="user-role" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                        <input type="hidden" name="userId" value="${escAttr(p.id)}">
+                        <select name="role" style="min-width:120px;" ${isSelf ? 'title="Cannot demote your own active Admin account"' : ""}>
+                          <option value="customer" ${p.role==="customer"?"selected":""} ${isSelf?"disabled":""}>customer</option>
+                          <option value="staff" ${p.role==="staff"?"selected":""} ${isSelf?"disabled":""}>staff</option>
+                          <option value="admin" ${p.role==="admin"?"selected":""}>admin</option>
+                        </select>
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.84rem;cursor:${isSelf?"not-allowed":"pointer"};margin:0;">
+                          <input type="checkbox" name="isActive" ${p.is_active !== false ? "checked" : ""} ${isSelf ? "disabled" : ""}>
+                          <span>${p.is_active !== false ? "Active" : "Disabled"}</span>
+                        </label>
+                        <span class="helptext" style="margin-left:auto;">${esc(joined)}</span>
+                        <button class="btn btn--primary btn--sm" type="submit" ${isSelf ? "disabled title='Your active admin account is protected from self-lockout'" : ""}>Save</button>
+                      </form>
+                    </td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      ` : `<div class="empty-state">No user profiles loaded yet. Click Refresh Users to sync.</div>`}
     </div>
   `;
 }
@@ -2092,16 +3780,31 @@ function adminVehicleCatalogHtml(){
 
 function adminProductsHtml(){
   const editing=DB.products.find(p=>p.id===state.editingProductId);
+  const isAdmin = state.userRole === "admin";
   return `${adminVehicleCatalogHtml()}<div class="admin-head"><div><span class="eyebrow">Catalog manager</span><h2 style="margin:0;">Products</h2></div><span class="badge">${DB.products.length} total</span></div>
     <div class="panel"><h3>${editing?"Edit Product":"Add Product"}</h3><form data-form="product"><input type="hidden" name="id" value="${editing?editing.id:""}">
-      <div class="form-grid"><div class="field"><label>Product Name</label><input type="text" name="name" required value="${editing?escAttr(editing.name):""}"></div><div class="field"><label>Brand</label><input type="text" name="brand" value="${editing?escAttr(editing.brand||""):""}" placeholder="e.g. Toyota, 3M"></div><div class="field"><label>SKU</label><input type="text" name="sku" value="${editing?escAttr(editing.sku||""):""}" placeholder="SM-001"></div><div class="field"><label>Price (PKR)</label><input type="number" name="price" min="0" required value="${editing?editing.price:""}"></div><div class="field"><label>Old Price (optional)</label><input type="number" name="oldPrice" min="0" value="${editing?editing.oldPrice||"":""}"></div><div class="field"><label>Stock</label><input type="number" name="stock" min="0" value="${editing&&editing.stock!==undefined?editing.stock:""}" placeholder="Leave blank for available"></div><div class="field full"><label>Description</label><textarea name="description" placeholder="Product details, fitment, features…">${editing?esc(editing.description||""):""}</textarea></div></div>
+      <div class="form-grid">
+        <div class="field"><label>Product Name</label><input type="text" name="name" required value="${editing?escAttr(editing.name):""}"></div>
+        <div class="field"><label>Brand</label><input type="text" name="brand" value="${editing?escAttr(editing.brand||""):""}" placeholder="e.g. Toyota, 3M"></div>
+        <div class="field"><label>SKU</label><input type="text" name="sku" value="${editing?escAttr(editing.sku||""):""}" placeholder="SM-001"></div>
+        <div class="field"><label>Barcode / Part No.</label><input type="text" name="barcode" value="${editing?escAttr(editing.barcode||""):""}" placeholder="Optional barcode"></div>
+        <div class="field"><label>Price (PKR)</label><input type="number" name="price" min="0" required value="${editing?editing.price:""}"></div>
+        <div class="field"><label>Old Price (optional)</label><input type="number" name="oldPrice" min="0" value="${editing?editing.oldPrice||"":""}"></div>
+        ${isAdmin ? `<div class="field"><label>Cost Price (PKR)</label><input type="number" name="costPrice" min="0" step="0.01" value="${editing&&editing.costPrice!==null&&editing.costPrice!==undefined?editing.costPrice:""}" placeholder="For profit margin"></div>` : ""}
+        <div class="field"><label>Stock</label><input type="number" name="stock" min="0" value="${editing&&editing.stock!==null&&editing.stock!==undefined?editing.stock:""}" placeholder="Leave blank for untracked"></div>
+        <div class="field"><label>Low Stock Alert ≤</label><input type="number" name="lowStockThreshold" min="0" value="${editing&&editing.lowStockThreshold!==undefined?editing.lowStockThreshold:5}"></div>
+        <div class="field"><label>Warehouse Bin / Rack</label><input type="text" name="warehouseBin" value="${editing?escAttr(editing.warehouseBin||""):""}" placeholder="e.g. Rack A-04"></div>
+        <div class="field"><label>Unit</label><input type="text" name="unit" value="${editing?escAttr(editing.unit||"pcs"):"pcs"}" placeholder="pcs, set, pair, ltr"></div>
+        ${isAdmin ? `<div class="field"><label>Default Supplier</label><select name="supplierId"><option value="">None / Direct</option>${DB.suppliers.map(s=>`<option value="${escAttr(s.id)}" ${editing&&editing.supplierId===s.id?"selected":""}>${esc(s.name)}</option>`).join("")}</select></div>` : ""}
+        <div class="field full"><label>Description</label><textarea name="description" placeholder="Product details, fitment, features…">${editing?esc(editing.description||""):""}</textarea></div>
+      </div>
       ${productFitmentHtml(editing)}
       <div class="form-grid"><div class="field"><label>Category</label><select name="category" required><option value="">Select category…</option><option value="Exterior" ${editing&&editing.category==="Exterior"?"selected":""}>Exterior</option><option value="Interior" ${editing&&editing.category==="Interior"?"selected":""}>Interior</option><option value="Both" ${editing&&editing.category==="Both"?"selected":""}>Both</option></select></div><div class="field"><label>Badge</label><select name="badge"><option value="" ${!editing?.badge?"selected":""}>None</option><option value="New" ${editing?.badge==="New"?"selected":""}>New</option><option value="Best Seller" ${editing?.badge==="Best Seller"?"selected":""}>Best Seller</option><option value="Featured" ${editing?.badge==="Featured"?"selected":""}>Featured</option><option value="Sale" ${editing?.badge==="Sale"?"selected":""}>Sale</option></select></div><div class="field" style="justify-content:center"><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="featured" ${editing?.featured?"checked":""}> Show on homepage as featured product</label></div></div>
       <div class="field field-file"><label>Product Image</label><input type="file" name="image" accept="image/*">${editing&&editing.image?`<img class="file-preview" src="${editing.image}">`:""}</div>
       <div style="display:flex;gap:10px;margin-top:10px"><button class="btn btn--primary" type="submit">${editing?"Save Changes":"Add Product"}</button>${editing?`<button class="btn btn--ghost" type="button" data-action="cancel-edit-product">Cancel</button>`:""}</div>
     </form></div>
     <div class="panel"><div class="admin-head" style="margin-bottom:14px"><h3 style="margin:0">Catalog</h3><input id="adminProductSearch" style="max-width:280px;background:#111;color:#fff;border:1px solid #333;padding:10px" placeholder="Search catalog…"></div>
-    ${DB.products.length?`<div style="overflow:auto"><table class="admin-table"><thead><tr><th></th><th>Product</th><th>Vehicle</th><th>Category</th><th>Price</th><th>Stock</th><th>Featured</th><th></th></tr></thead><tbody>${DB.products.map(p=>`<tr data-product-row="${escAttr([p.name,p.brand,p.sku,p.car,p.vehicleBrand,p.vehicleModel,p.vehicleBrands,p.vehicleModels,p.category].join(" ").toLowerCase())}"><td>${p.image?`<img src="${escAttr(p.image)}">`:""}</td><td><strong>${esc(p.name)}</strong><div class="helptext">${esc(p.brand||"")} ${p.sku?`· ${esc(p.sku)}`:""}</div></td><td>${p.allVehicles===true||p.car==="ALL"?`<span class="badge">All Vehicles</span>`:esc(productVehicleFitments(p).map(x=>`${x.brand} — ${x.model}`).join(', ')||'—')}</td><td><span class="badge">${esc(p.category)}</span></td><td>${money(p.price)}</td><td>${p.stock===0?"Out":p.stock??"—"}</td><td>${p.featured?"Yes":"—"}</td><td class="row-actions"><button class="btn btn--ghost btn--sm" data-action="edit-product" data-id="${p.id}">Edit</button><button class="btn btn--danger btn--sm" data-action="delete-product" data-id="${p.id}">Delete</button></td></tr>`).join("")}</tbody></table></div>`:`<div class="empty-state">No products added yet.</div>`}</div>`;
+    ${DB.products.length?`<div style="overflow:auto"><table class="admin-table"><thead><tr><th></th><th>Product</th><th>Vehicle</th><th>Category</th><th>Price</th><th>Stock</th><th>Featured</th><th></th></tr></thead><tbody>${DB.products.map(p=>{const stk=productStockStatus(p);return `<tr data-product-row="${escAttr([p.name,p.brand,p.sku,p.barcode,p.warehouseBin,p.car,p.vehicleBrand,p.vehicleModel,p.vehicleBrands,p.vehicleModels,p.category].join(" ").toLowerCase())}"><td>${p.image?`<img src="${escAttr(p.image)}">`:""}</td><td><strong>${esc(p.name)}</strong><div class="helptext">${esc(p.brand||"")} ${p.sku?`· ${esc(p.sku)}`:""}${p.warehouseBin?` · Bin ${esc(p.warehouseBin)}`:""}</div></td><td>${p.allVehicles===true||p.car==="ALL"?`<span class="badge">All Vehicles</span>`:esc(productVehicleFitments(p).map(x=>`${x.brand} — ${x.model}`).join(', ')||'—')}</td><td><span class="badge">${esc(p.category)}</span></td><td>${money(p.price)}${isAdmin&&p.costPrice!==null?`<div class="helptext" style="margin:2px 0 0;">Cost: ${money(p.costPrice)}</div>`:""}</td><td><span class="stock-pill ${stk.cls}">${esc(stk.label)}</span></td><td>${p.featured?"Yes":"—"}</td><td class="row-actions"><button class="btn btn--ghost btn--sm" data-action="edit-product" data-id="${p.id}">Edit</button><button class="btn btn--danger btn--sm" data-action="delete-product" data-id="${p.id}">Delete</button></td></tr>`;}).join("")}</tbody></table></div>`:`<div class="empty-state">No products added yet.</div>`}</div>`;
 }
 /* ---- Admin: Services ---- */
 function adminServicesHtml(){
@@ -2237,21 +3940,34 @@ function adminModsHtml(){
 
 function adminMessagesHtml(){
   return `
-    <div class="admin-head"><h2 style="margin:0;">Contact Messages</h2></div>
+    <div class="admin-head">
+      <div>
+        <span class="eyebrow">Customer Inbox</span>
+        <h2 style="margin:0;">Contact Messages (${DB.messages.length})</h2>
+      </div>
+      <button class="btn btn--ghost btn--sm" type="button" data-action="refresh-messages">↻ Refresh</button>
+    </div>
     <div class="panel">
-      ${DB.messages.length===0?`<div class="empty-state">No messages yet.</div>`:`
+      ${DB.messages.length===0?`<div class="empty-state">No enquiries received yet.</div>`:`
+      <div style="overflow:auto;">
       <table class="admin-table">
-        <thead><tr><th>Name</th><th>Contact</th><th>Message</th><th>Date</th></tr></thead>
+        <thead><tr><th>Name</th><th>Contact</th><th>Message</th><th>Status</th><th>Date</th><th></th></tr></thead>
         <tbody>
-          ${DB.messages.slice().reverse().map(m=>`
+          ${DB.messages.map(m=>`
             <tr>
-              <td>${esc(m.name)}</td>
+              <td><strong>${esc(m.name)}</strong></td>
               <td>${esc(m.contact)}</td>
               <td style="max-width:320px;">${esc(m.message)}</td>
+              <td><span class="badge">${esc(m.status || "new")}</span></td>
               <td style="font-family:var(--mono);font-size:.75rem;">${new Date(m.date).toLocaleString()}</td>
+              <td class="row-actions">
+                ${m.status!=="replied"?`<button class="btn btn--ghost btn--sm" type="button" data-action="enquiry-status" data-id="${escAttr(m.id)}" data-status="replied">Mark Replied</button>`:""}
+                ${m.status!=="closed"?`<button class="btn btn--ghost btn--sm" type="button" data-action="enquiry-status" data-id="${escAttr(m.id)}" data-status="closed">Close</button>`:""}
+              </td>
             </tr>`).join("")}
         </tbody>
-      </table>`}
+      </table>
+      </div>`}
     </div>
   `;
 }
@@ -2260,15 +3976,117 @@ function adminMessagesHtml(){
 function esc(s){ return String(s??"").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function escAttr(s){ return esc(s); }
 
+/* ---------------- dynamic SEO & JSON-LD (Phase 06) ---------------- */
+function setMetaTag(selector, attrName, attrValue, content) {
+  let el = document.head.querySelector(selector);
+  if (!el) {
+    el = document.createElement("meta");
+    el.setAttribute(attrName, attrValue);
+    document.head.appendChild(el);
+  }
+  el.setAttribute("content", content);
+}
+
+function applyPageSeo() {
+  const seo = DB.seoSettings || {};
+  const brand = DB.siteContent?.global?.brand || "Shehshah Motors";
+  const baseTitle = seo.siteTitle || `${brand} — Genuine Auto Parts, PPF & Custom Builds`;
+  let pageTitle = baseTitle;
+  let pageDesc = seo.defaultDescription || "Genuine car accessories, paint protection film (PPF), and vehicle modifications.";
+  let pageImage = seo.ogImage || "";
+  const canonicalBase = String(seo.canonicalBase || (typeof window !== "undefined" ? window.location.origin : "")).replace(/\/+$/, "");
+  let canonicalUrl = canonicalBase ? `${canonicalBase}/#${state.route || "home"}` : "";
+  let jsonLd = null;
+
+  if (state.route === "product-detail") {
+    const p = DB.products.find(x => x.id === state.selectedProductId);
+    if (p) {
+      pageTitle = `${p.name} | ${brand}`;
+      pageDesc = p.description ? String(p.description).slice(0, 158) : pageDesc;
+      if (p.image) pageImage = p.image;
+      canonicalUrl = canonicalBase ? `${canonicalBase}/#product-${p.id}` : "";
+      const stk = productStockStatus(p);
+      jsonLd = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": p.name,
+        "description": pageDesc,
+        "sku": p.sku || p.id,
+        "brand": p.brand ? { "@type": "Brand", "name": p.brand } : undefined,
+        "image": p.image ? [p.image] : undefined,
+        "offers": {
+          "@type": "Offer",
+          "priceCurrency": "PKR",
+          "price": Number(p.price || 0),
+          "availability": stk.code === "out" ? "https://schema.org/OutOfStock" : "https://schema.org/InStock"
+        }
+      };
+    }
+  } else if (state.route === "products") {
+    pageTitle = `Products & Fitments | ${brand}`;
+  } else if (state.route === "services") {
+    pageTitle = `PPF & Custom Modifications | ${brand}`;
+  } else if (state.route === "about") {
+    pageTitle = `About Us | ${brand}`;
+  } else if (state.route === "contact") {
+    pageTitle = `Contact Us | ${brand}`;
+  } else if (state.route === "track-order") {
+    pageTitle = `Track Your Order | ${brand}`;
+  } else if (state.route === "admin" || state.route === "admin-login") {
+    pageTitle = `Operations Portal | ${brand}`;
+  }
+
+  document.title = pageTitle;
+  const robotsVal = (state.route === "admin" || state.route === "admin-login" || state.route === "checkout" || state.route === "order-success")
+    ? "noindex, nofollow"
+    : (seo.robots || "index, follow");
+
+  setMetaTag('meta[name="description"]', "name", "description", pageDesc);
+  if (seo.keywords) setMetaTag('meta[name="keywords"]', "name", "keywords", seo.keywords);
+  setMetaTag('meta[name="robots"]', "name", "robots", robotsVal);
+  setMetaTag('meta[property="og:title"]', "property", "og:title", pageTitle);
+  setMetaTag('meta[property="og:description"]', "property", "og:description", pageDesc);
+  if (pageImage) setMetaTag('meta[property="og:image"]', "property", "og:image", pageImage);
+
+  if (canonicalUrl) {
+    let link = document.head.querySelector('link[rel="canonical"]');
+    if (!link) {
+      link = document.createElement("link");
+      link.setAttribute("rel", "canonical");
+      document.head.appendChild(link);
+    }
+    link.setAttribute("href", canonicalUrl);
+  }
+
+  const ldPayload = jsonLd || {
+    "@context": "https://schema.org",
+    "@type": "AutoPartsStore",
+    "name": brand,
+    "description": pageDesc,
+    "url": canonicalBase || undefined
+  };
+  let ldEl = document.getElementById("smJsonLd");
+  if (!ldEl) {
+    ldEl = document.createElement("script");
+    ldEl.id = "smJsonLd";
+    ldEl.type = "application/ld+json";
+    document.head.appendChild(ldEl);
+  }
+  ldEl.textContent = JSON.stringify(ldPayload);
+}
+
 /* ---------------- render ---------------- */
 function render(){
   const app = document.getElementById("app");
   let html = "";
-  if(state.route === "admin-login") html = adminLoginHtml();
+  if(state.route === "admin-login") html = isAuthorizedStaff() ? adminHtml() : adminLoginHtml();
   else if(state.route === "favorites") html = favoritesHtml();
   else if(state.route === "cart") html = cartHtml();
+  else if(state.route === "checkout") html = checkoutHtml();
+  else if(state.route === "order-success") html = orderSuccessHtml();
+  else if(state.route === "track-order") html = trackOrderHtml();
   else if(state.route === "admin"){
-    html = state.isAdmin ? adminHtml() : adminLoginHtml();
+    html = isAuthorizedStaff() ? adminHtml() : adminLoginHtml();
   }
   else if(state.route === "products") html = productsHtml();
 else if(state.route === "product-detail") {
@@ -2281,6 +4099,7 @@ else if(state.route === "services") html = servicesHtml();
   else if(state.route === "contact") html = contactHtml();
   else html = homeHtml();
   app.innerHTML = html;
+  applyPageSeo();
   initRevealAnimations();
 }
 
@@ -2288,7 +4107,7 @@ function initRevealAnimations(){
   const items=document.querySelectorAll(".reveal");
   if(!items.length) return;
   if(!("IntersectionObserver" in window)){ items.forEach(el=>el.classList.add("is-visible")); return; }
-  const observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add("is-visible");observer.unobserve(entry.target);}})},{threshold:.12});
+  const observer=new IntersectionObserver(entries=>{entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add("is-visible");observer.unobserve(entry.target);}})},{threshold:0.01,rootMargin:"80px 0px"});
   items.forEach(el=>observer.observe(el));
 }
 
@@ -2370,25 +4189,71 @@ document.addEventListener("click", async (e)=>{
     return;
   }
 
+  if(action==="focus-search"){
+    const inp=document.getElementById("siteSearch");
+    if(inp){ inp.focus(); renderSearchResults(); }
+    return;
+  }
+
   if(action==="search-result"){
     const box=document.getElementById("searchResults");
     const result=box?._results?.[Number(t.dataset.index)];
     if(!result) return;
     state.searchQuery="";
-    if(result.action==="product") go("products", {prodCar:result.car==="ALL"?null:result.car, prodCategory:result.category, prodViewAll:result.car==="ALL"});
+    if(result.action==="product" && result.id){
+      state.selectedProductId = result.id;
+      state.productReturnRoute = state.route;
+      go("product-detail");
+    }
+    else if(result.action==="product") go("products", {prodCar:result.car==="ALL"?null:result.car, prodCategory:result.category, prodViewAll:result.car==="ALL"});
     else if(result.action==="mod") go("services", {svcTab:"mods", svcModCategory:result.category});
     else if(result.action==="ppf") go("services", {svcTab:"ppf", svcModCategory:null});
     else go(result.route);
     return;
   }
 
-  if(action==="prod-reset"){ go("products", {prodCar:null,prodBrand:null,prodModel:null,prodCategory:null,prodViewAll:false}); return; }
-  if(action==="prod-all"){ go("products", {prodCar:null,prodBrand:null,prodModel:null,prodCategory:null,prodViewAll:true}); return; }
-  if(action==="prod-pick-brand"||action==="shop-brand"){ go("products", {prodBrand:t.dataset.brand,prodModel:null,prodCar:null,prodCategory:null,prodViewAll:false}); return; }
-  if(action==="prod-pick-model"){ go("products", {prodBrand:t.dataset.brand,prodModel:t.dataset.model,prodCar:null,prodCategory:null,prodViewAll:false}); return; }
-  if(action==="shop-menu-focus"){ return; }
-  if(action==="prod-pick-car"){ go("products", {prodCar:t.dataset.car,prodBrand:null,prodModel:null,prodCategory:null,prodViewAll:false}); return; }
-  if(action==="prod-pick-cat"){ go("products", {prodCategory:t.dataset.cat}); return; }
+  if(action==="toggle-mobile-nav"){ state.navOpen = !state.navOpen; render(); return; }
+  if(action==="toggle-pw-vis"){
+    const inp = t.closest(".sm-pw-wrap")?.querySelector("input");
+    if(inp){
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      t.setAttribute("aria-pressed", show ? "true" : "false");
+    }
+    return;
+  }
+  if(action==="home-finder-go"){
+    const b = document.getElementById("homeFinderBrand")?.value || "";
+    const m = document.getElementById("homeFinderModel")?.value || "";
+    go("products", { prodBrand: b || null, prodModel: m || null, prodCar: null, prodCategory: null, productCategoryFilter: "all", prodViewAll: !b && !m });
+    return;
+  }
+  if(action==="home-vehicle-pick"){
+    const make = String(t.dataset.make || "").trim();
+    const model = String(t.dataset.model || "").trim();
+    const cat = vehicleBrandCatalog();
+    const matchedBrand = cat.find(b => b.name.toLowerCase() === make.toLowerCase());
+    const matchedModel = matchedBrand?.models?.find(m => m.toLowerCase() === model.toLowerCase());
+    if (matchedBrand && matchedModel) {
+      go("products", { prodBrand: matchedBrand.name, prodModel: matchedModel, prodCar: null, prodCategory: null, productCategoryFilter: "all", productSearch: "", prodViewAll: false });
+    } else if (matchedBrand) {
+      go("products", { prodBrand: matchedBrand.name, prodModel: null, prodCar: null, prodCategory: null, productCategoryFilter: "all", productSearch: "", prodViewAll: false });
+    } else {
+      go("products", { prodBrand: null, prodModel: null, prodCar: null, prodCategory: null, productCategoryFilter: "all", productSearch: model || make, prodViewAll: true });
+    }
+    return;
+  }
+  if(action==="prod-reset"){ go("products", {prodCar:null,prodBrand:null,prodModel:null,prodCategory:null,productCategoryFilter:"all",prodViewAll:false}); return; }
+  if(action==="prod-all"){ go("products", {prodCar:null,prodBrand:null,prodModel:null,prodCategory:null,productCategoryFilter:"all",prodViewAll:true}); return; }
+  if(action==="prod-pick-brand"||action==="shop-brand"){ go("products", {prodBrand:t.dataset.brand,prodModel:null,prodCar:null,prodCategory:null,productCategoryFilter:"all",prodViewAll:false}); return; }
+  if(action==="prod-pick-model"){ go("products", {prodBrand:t.dataset.brand,prodModel:t.dataset.model,prodCar:null,prodCategory:null,productCategoryFilter:"all",prodViewAll:false}); return; }
+  if(action==="shop-menu-focus"){
+    const navShop = t.closest(".nav-shop");
+    if(navShop) navShop.classList.toggle("is-open");
+    return;
+  }
+  if(action==="prod-pick-car"){ go("products", {prodCar:t.dataset.car,prodBrand:null,prodModel:null,prodCategory:null,productCategoryFilter:"all",prodViewAll:false}); return; }
+  if(action==="prod-pick-cat"){ go("products", {prodCategory:t.dataset.cat,productCategoryFilter:t.dataset.cat||"all",prodViewAll:true}); return; }
   if(action==="product-detail"){
   state.selectedProductId = t.dataset.id;
   state.productReturnRoute = state.route;
@@ -2400,15 +4265,63 @@ document.addEventListener("click", async (e)=>{
   if(action==="remove-cart-item"){ removeFromCart(t.dataset.id); return; }
   if(action==="cart-qty"){ updateCartQty(t.dataset.id, Number(t.dataset.qty)); return; }
   if(action==="clear-cart"){ state.cart=[]; saveShopState(); showToast("Cart cleared."); render(); return; }
-  if(action==="checkout"){ showToast("Checkout will be connected to the backend in Phase 2."); return; }
+  if(action==="checkout"){ go("checkout"); return; }
+  if(action==="print-last-invoice"){ openOrderInvoice(state.lastOrderReceipt); return; }
+  if(action==="print-invoice"){
+    const ord = DB.orders.find(o => o.id === t.dataset.id);
+    if(ord) openOrderInvoice(ord);
+    return;
+  }
+  if(action==="select-order"){ state.selectedOrderId = t.dataset.id; render(); window.scrollTo({top:220,behavior:"smooth"}); return; }
+  if(action==="close-order-detail"){ state.selectedOrderId = null; render(); return; }
+  if(action==="order-status-filter"){ state.orderStatusFilter = t.dataset.status; render(); return; }
+  if(action==="refresh-orders"){ await loadInventoryOpsData(); showToast("Orders refreshed."); render(); return; }
   if(action==="close-product-modal"){ document.querySelector(".modal-backdrop")?.remove(); state.selectedProductId=null; return; }
 
   if(action==="svc-reset"){ go("services", {svcTab:null, svcModCategory:null}); return; }
   if(action==="svc-tab"){ go("services", {svcTab:t.dataset.tab, svcModCategory:null}); return; }
   if(action==="svc-pick-cat"){ go("services", {svcModCategory:t.dataset.cat}); return; }
 
-  if(action==="delete-vehicle-brand"){const brand=t.dataset.brand;if(!confirm(`Delete ${brand} and all its models? Products will remain stored.`))return;DB.meta.carBrands=(DB.meta.carBrands||[]).filter(b=>b.name!==brand);await saveMeta();showToast("Vehicle brand deleted.");render();return;}
-  if(action==="delete-vehicle-model"){const b=(DB.meta.carBrands||[]).find(x=>x.name===t.dataset.brand);if(!b)return;b.models=(b.models||[]).filter(m=>m!==t.dataset.model);await saveMeta();showToast("Car model deleted.");render();return;}
+  if(action==="delete-vehicle-brand"){
+    const brandName=t.dataset.brand;
+    if(!confirm(`Delete ${brandName} and all its models? Products will remain stored.`)) return;
+    try{
+      const brand=(DB.vehicleBrands||[]).find(b=>b.name===brandName);
+      if(!brand) return;
+      const { error: modelsErr } = await supabaseClient.from("vehicle_models").delete().eq("brand_id", brand.id);
+      if(modelsErr) throw modelsErr;
+      const { error: brandErr } = await supabaseClient.from("vehicle_brands").delete().eq("id", brand.id);
+      if(brandErr) throw brandErr;
+      await loadAll();
+      showToast("Vehicle brand deleted.");
+      render();
+    }catch(err){
+      console.error("Delete brand error:", err);
+      showToast("Could not delete vehicle brand: " + (err.message || "Permission denied"), true);
+    }
+    return;
+  }
+  if(action==="delete-vehicle-model"){
+    const brandName=t.dataset.brand;
+    const modelName=t.dataset.model;
+    try{
+      const brand=(DB.vehicleBrands||[]).find(b=>b.name===brandName);
+      if(!brand) return;
+      const { error: modelErr } = await supabaseClient
+        .from("vehicle_models")
+        .delete()
+        .eq("brand_id", brand.id)
+        .eq("name", modelName);
+      if(modelErr) throw modelErr;
+      await loadAll();
+      showToast("Car model deleted.");
+      render();
+    }catch(err){
+      console.error("Delete model error:", err);
+      showToast("Could not delete car model: " + (err.message || "Permission denied"), true);
+    }
+    return;
+  }
 
   if(action==="content-tab"){ state.contentTab=t.dataset.tab; render(); return; }
 
@@ -2419,10 +4332,17 @@ document.addEventListener("click", async (e)=>{
   }
   if(action==="media-delete"){
     if(!confirm("Delete this media item?")) return;
-    DB.media = DB.media.filter(m=>m.id!==t.dataset.id);
-    await saveMedia();
-    render();
-    showToast("Media deleted.");
+    try{
+      const item = DB.media.find(m=>m.id===t.dataset.id);
+      if(item?.path || item?.url) await deleteStorageFile(item.path || item.url);
+      const { error } = await supabaseClient.from("media").delete().eq("id", t.dataset.id);
+      if(error) throw error;
+      await loadAll();
+      render();
+      showToast("Media deleted.");
+    }catch(err){
+      showToast("Could not delete media: " + (err.message || "Error"), true);
+    }
     return;
   }
   if(action==="media-copy"){
@@ -2458,11 +4378,143 @@ document.addEventListener("click", async (e)=>{
 
 
 
-  if(action==="admin-section"){ state.adminSection=t.dataset.section; state.editingProductId=null; state.editingModId=null; state.editingPpfId=null; state.newCarMode=false; state.newCatMode=false; render(); return; }
+  if(action==="admin-section"){
+    const targetSec = t.dataset.section;
+    if(!canAccessAdminSection(targetSec)){
+      showToast("You do not have permission to open this section.", true);
+      return;
+    }
+    state.adminSection=targetSec; state.editingProductId=null; state.editingModId=null; state.editingPpfId=null; state.adjustingProductId=null; state.editingSupplierId=null; state.newCarMode=false; state.newCatMode=false; render(); return;
+  }
+  if(action==="inv-tab"){ state.invTab=t.dataset.tab; state.adjustingProductId=null; state.editingSupplierId=null; render(); return; }
+  if(action==="inv-filter"){ state.invFilter=t.dataset.filter; render(); return; }
+  if(action==="open-adjust-stock"){ state.adjustingProductId=t.dataset.id; render(); window.scrollTo({top:220,behavior:"smooth"}); return; }
+  if(action==="cancel-adjust-stock"){ state.adjustingProductId=null; render(); return; }
+  if(action==="refresh-inventory"){ await loadAll(); showToast("Inventory refreshed."); render(); return; }
+  if(action==="edit-supplier"){ state.editingSupplierId=t.dataset.id; render(); window.scrollTo({top:220,behavior:"smooth"}); return; }
+  if(action==="cancel-edit-supplier"){ state.editingSupplierId=null; render(); return; }
+  if(action==="delete-supplier"){
+    if(!confirm("Delete this supplier? Linked products will stay intact.")) return;
+    try{
+      const { error } = await supabaseClient.from("suppliers").delete().eq("id", t.dataset.id);
+      if(error) throw error;
+      await loadInventoryOpsData();
+      showToast("Supplier deleted.");
+      render();
+    }catch(err){
+      showToast("Could not delete supplier: " + (err.message || "Error"), true);
+    }
+    return;
+  }
+  if(action==="export-inventory-csv"){
+    const headers = ["SKU","Barcode","Name","Brand","Category","Warehouse Bin","Unit","Cost Price (PKR)","Retail Price (PKR)","Stock","Low Alert Threshold","Status"];
+    const rows = DB.products.map(p => [
+      p.sku || "", p.barcode || "", p.name, p.brand || "", p.category || "",
+      p.warehouseBin || "", p.unit || "pcs", p.costPrice ?? "", p.price ?? 0,
+      p.stock ?? "", p.lowStockThreshold ?? 5, productStockStatus(p).label
+    ]);
+    const csv = [headers, ...rows].map(r => r.map(escapeCsvCell).join(",")).join("\r\n");
+    downloadTextFile(`shehnshah-inventory-${new Date().toISOString().slice(0,10)}.csv`, csv, "text/csv;charset=utf-8;");
+    showToast("Inventory CSV exported.");
+    return;
+  }
+  if(action==="export-sales-csv"){
+    if(state.userRole!=="admin"){ showToast("Admin only.", true); return; }
+    const headers = ["Order Number","Date","Customer","Phone","City","Status","Payment Method","Payment Status","Subtotal (PKR)","Shipping (PKR)","Total (PKR)"];
+    const rows = DB.orders.map(o => [
+      o.order_number || "",
+      o.created_at ? new Date(o.created_at).toISOString() : "",
+      o.customer_name || "",
+      o.customer_phone || "",
+      o.shipping_address?.city || "",
+      o.status || "",
+      o.payment_method || "",
+      o.payment_status || "",
+      o.subtotal ?? 0,
+      o.shipping_cost ?? 0,
+      o.total ?? 0
+    ]);
+    const csv = [headers, ...rows].map(r => r.map(escapeCsvCell).join(",")).join("\r\n");
+    downloadTextFile(`shehnshah-sales-${new Date().toISOString().slice(0,10)}.csv`, csv, "text/csv;charset=utf-8;");
+    showToast("Sales CSV exported.");
+    return;
+  }
+  if(action==="export-top-products-csv"){
+    if(state.userRole!=="admin"){ showToast("Admin only.", true); return; }
+    const rep = computeReportMetrics();
+    const headers = ["Product","SKU","Units Sold","Revenue (PKR)","Tracked Cost (PKR)","Est Profit (PKR)"];
+    const rows = rep.topProducts.map(item => [
+      item.name,
+      item.sku || "",
+      item.units,
+      item.revenue,
+      item.hasCost ? item.cost : "",
+      item.hasCost ? (item.revenue - item.cost) : ""
+    ]);
+    const csv = [headers, ...rows].map(r => r.map(escapeCsvCell).join(",")).join("\r\n");
+    downloadTextFile(`shehnshah-top-products-${new Date().toISOString().slice(0,10)}.csv`, csv, "text/csv;charset=utf-8;");
+    showToast("Top products CSV exported.");
+    return;
+  }
+  if(action==="export-sitemap-xml"){
+    if(state.userRole!=="admin"){ showToast("Admin only.", true); return; }
+    const base = String(DB.seoSettings?.canonicalBase || window.location.origin).replace(/\/+$/, "");
+    const today = new Date().toISOString().slice(0, 10);
+    const urls = [
+      { loc: `${base}/#home`, priority: "1.0" },
+      { loc: `${base}/#products`, priority: "0.9" },
+      { loc: `${base}/#services`, priority: "0.8" },
+      { loc: `${base}/#about`, priority: "0.6" },
+      { loc: `${base}/#contact`, priority: "0.7" },
+      { loc: `${base}/#track-order`, priority: "0.5" },
+      ...DB.products.map(p => ({ loc: `${base}/#product-${p.id}`, priority: "0.8" }))
+    ];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `  <url>\n    <loc>${esc(u.loc)}</loc>\n    <lastmod>${today}</lastmod>\n    <priority>${u.priority}</priority>\n  </url>`).join("\n")}\n</urlset>\n`;
+    downloadTextFile("sitemap.xml", xml, "application/xml;charset=utf-8;");
+    showToast("sitemap.xml downloaded.");
+    return;
+  }
+  if(action==="export-robots-txt"){
+    if(state.userRole!=="admin"){ showToast("Admin only.", true); return; }
+    const base = String(DB.seoSettings?.canonicalBase || window.location.origin).replace(/\/+$/, "");
+    const allowAll = !String(DB.seoSettings?.robots || "").includes("noindex");
+    const txt = allowAll
+      ? `User-agent: *\nAllow: /\nDisallow: /#admin\n\nSitemap: ${base}/sitemap.xml\n`
+      : `User-agent: *\nDisallow: /\n`;
+    downloadTextFile("robots.txt", txt, "text/plain;charset=utf-8;");
+    showToast("robots.txt downloaded.");
+    return;
+  }
+  if(action==="refresh-staff-profiles"){
+    await loadInventoryOpsData();
+    showToast("User list refreshed.");
+    render();
+    return;
+  }
   if(action==="admin-svc-tab"){ state.adminSvcTab=t.dataset.tab; state.editingModId=null; state.editingPpfId=null; state.newCarMode=false; state.newCatMode=false; render(); return; }
-  if(action==="admin-logout"){ state.isAdmin=false; clearAdminSession(); go("home"); return; }
+  if(action==="admin-logout"){
+    try{ if(supabaseClient?.auth) await supabaseClient.auth.signOut(); }catch(err){ console.error("Sign out error:", err); }
+    clearAuthState();
+    showToast("Signed out.");
+    go("home");
+    return;
+  }
 
+  if(action==="cancel-new-car"){ state.newCarMode=false; render(); return; }
   if(action==="cancel-new-cat"){ state.newCatMode=false; render(); return; }
+  if(action==="refresh-messages"){ await loadInventoryOpsData(); showToast("Messages refreshed."); render(); return; }
+  if(action==="enquiry-status"){
+    try{
+      const { error } = await supabaseClient.from("enquiries").update({ status: t.dataset.status }).eq("id", t.dataset.id);
+      if(error) throw error;
+      await loadInventoryOpsData();
+      showToast("Enquiry status updated.");
+      render();
+    }catch(err){
+      showToast("Could not update enquiry: " + (err.message || "Error"), true);
+    }
+    return;
+  }
 
   if(action==="edit-product"){ state.editingProductId=t.dataset.id; state.newCarMode=false; render(); window.scrollTo({top:300}); return; }
   if(action==="cancel-edit-product"){ state.editingProductId=null; render(); return; }
@@ -2553,8 +4605,15 @@ if (product && product.image) {
   if(action==="cancel-edit-ppf"){ state.editingPpfId=null; render(); return; }
   if(action==="delete-ppf"){
     if(!confirm("Delete this PPF entry?")) return;
-    DB.ppfEntries = DB.ppfEntries.filter(p=>p.id!==t.dataset.id);
-    await savePpf(); render(); showToast("PPF entry deleted.");
+    try{
+      const item = DB.ppfEntries.find(p=>p.id===t.dataset.id);
+      if(item?.image) await deleteStorageFile(item.image);
+      const { error } = await supabaseClient.from("services").delete().eq("id", t.dataset.id);
+      if(error) throw error;
+      await loadAll(); render(); showToast("PPF entry deleted.");
+    }catch(err){
+      showToast("Could not delete PPF entry: " + (err.message || "Error"), true);
+    }
     return;
   }
 
@@ -2562,8 +4621,15 @@ if (product && product.image) {
   if(action==="cancel-edit-mod"){ state.editingModId=null; render(); return; }
   if(action==="delete-mod"){
     if(!confirm("Delete this modification?")) return;
-    DB.modifications = DB.modifications.filter(m=>m.id!==t.dataset.id);
-    await saveMods(); render(); showToast("Modification deleted.");
+    try{
+      const item = DB.modifications.find(m=>m.id===t.dataset.id);
+      if(item?.image) await deleteStorageFile(item.image);
+      const { error } = await supabaseClient.from("services").delete().eq("id", t.dataset.id);
+      if(error) throw error;
+      await loadAll(); render(); showToast("Modification deleted.");
+    }catch(err){
+      showToast("Could not delete modification: " + (err.message || "Error"), true);
+    }
     return;
   }
 });
@@ -2573,6 +4639,26 @@ document.addEventListener("input", (e)=>{
   if(e.target && e.target.id==="productSearch"){ state.productSearch=e.target.value; clearTimeout(window.__productTimer); window.__productTimer=setTimeout(()=>render(),180); }
   if(e.target && e.target.id==="adminProductSearch"){
     const q=e.target.value.toLowerCase(); document.querySelectorAll("[data-product-row]").forEach(r=>r.style.display=r.dataset.productRow.includes(q)?"":"none");
+  }
+  if(e.target && e.target.id==="invSearch"){
+    state.invSearch=e.target.value;
+    clearTimeout(window.__invSearchTimer);
+    window.__invSearchTimer=setTimeout(()=>{
+      const val = state.invSearch;
+      render();
+      const el = document.getElementById("invSearch");
+      if(el){ el.focus(); el.setSelectionRange(val.length, val.length); }
+    }, 180);
+  }
+  if(e.target && e.target.id==="orderSearch"){
+    state.orderSearch=e.target.value;
+    clearTimeout(window.__orderSearchTimer);
+    window.__orderSearchTimer=setTimeout(()=>{
+      const val = state.orderSearch;
+      render();
+      const el = document.getElementById("orderSearch");
+      if(el){ el.focus(); el.setSelectionRange(val.length, val.length); }
+    }, 180);
   }
 });
 
@@ -2585,12 +4671,24 @@ document.addEventListener("keydown", (e)=>{
 });
 
 document.addEventListener("click", (e)=>{
+  if(!e.target.closest(".nav-shop")){
+    document.querySelectorAll(".nav-shop.is-open").forEach(el=>el.classList.remove("is-open"));
+  }
   if(e.target.closest(".nav__search")) return;
   const box=document.getElementById("searchResults");
   if(box) box.classList.remove("open");
 });
 
 document.addEventListener("change", (e)=>{
+  if(e.target.id==="homeFinderBrand"){
+    const brandName = e.target.value;
+    const modelSel = document.getElementById("homeFinderModel");
+    if(!modelSel) return;
+    const bObj = vehicleBrandCatalog().find(b => b.name === brandName);
+    const models = bObj ? (bObj.models || []).slice().sort((a,b)=>a.localeCompare(b)) : [];
+    modelSel.innerHTML = `<option value="">${models.length ? "All " + esc(brandName) + " Models" : "Select Model"}</option>` + models.map(m => `<option value="${escAttr(m)}">${esc(m)}</option>`).join("");
+    return;
+  }
   if(e.target.id==="productCategoryFilter"){ state.productCategoryFilter=e.target.value; render(); return; }
   if(e.target.id==="productSort"){ state.productSort=e.target.value; render(); return; }
   if(e.target.name==="forAllVehicles"){
@@ -2609,6 +4707,18 @@ document.addEventListener("change", (e)=>{
     return;
   }
   if(e.target.name==="vehicleModels") return;
+  if(e.target.name==="carSelect"){
+    if(e.target.value==="__new__"){
+      state.newCarMode = true;
+      const form = e.target.closest("form");
+      const detailsVal = form?.querySelector('[name="details"]')?.value || "";
+      render();
+      const nextForm = document.querySelector('form[data-form="ppf"]');
+      const details = nextForm?.querySelector('[name="details"]');
+      if(details) details.value = detailsVal;
+    }
+    return;
+  }
   if(e.target.name==="catSelect"){
     if(e.target.value==="__new__"){
       // Preserve the modification form when switching to a new category.
@@ -2658,28 +4768,27 @@ document.addEventListener("submit", async (e)=>{
 
     const name=(String(fd.get("name")||"").trim() || file.name.replace(/\.[^.]+$/,""));
     const category=String(fd.get("category")||"general");
-    const url=await fileToCompressedDataURL(file);
 
-    if(!url){
-      showToast("The image could not be processed.", true);
-      return;
+    try{
+      const { url, path } = await uploadStorageFile(file, "media");
+      const { error } = await supabaseClient.from("media").insert({
+        name,
+        url,
+        folder: category,
+        provider: "supabase",
+        public_id: path,
+        file_type: file.type
+      });
+      if(error) throw error;
+      await loadAll();
+      state.mediaFilter=category;
+      state.mediaSearch="";
+      render();
+      showToast("Media uploaded to Supabase Storage.");
+    }catch(err){
+      console.error("Media upload error:", err);
+      showToast("Media upload failed: " + (err.message || "Error"), true);
     }
-
-    DB.media.unshift({
-      id:uid(),
-      name,
-      category,
-      type:file.type,
-      size:file.size,
-      url,
-      createdAt:new Date().toISOString()
-    });
-
-    await saveMedia();
-    state.mediaFilter=category;
-    state.mediaSearch="";
-    render();
-    showToast("Media uploaded.");
     return;
   }
 
@@ -2688,25 +4797,13 @@ document.addEventListener("submit", async (e)=>{
   const email = String(fd.get("email") || "").trim();
   const password = String(fd.get("password") || "");
 
-  const isDemoAdmin =
-    email.toLowerCase() === DEMO_ADMIN_EMAIL.toLowerCase() &&
-    password === DEMO_ADMIN_PASSWORD;
-
-  if (isDemoAdmin) {
-    state.isAdmin = true;
-    saveAdminSession(email);
-    go("admin", {
-      adminSection: "dashboard"
-    });
-    showToast("Successfully signed in.");
+  if (!email || !password) {
+    showToast("Please enter email and password.", true);
     return;
   }
 
   if (!supabaseClient || !supabaseClient.auth) {
-    showToast(
-      "Supabase auth is unavailable. Use the demo admin login shown below.",
-      true
-    );
+    showToast("Supabase Auth is not initialized.", true);
     return;
   }
 
@@ -2724,34 +4821,21 @@ document.addEventListener("submit", async (e)=>{
       return;
     }
 
-    const { data: profile, error: profileError } =
-      await supabaseClient
-        .from("profiles")
-        .select("role")
-        .eq("id", data.user.id)
-        .single();
+    const authorized = await applyAuthenticatedUser(data?.user);
 
-    if (profileError) {
-      console.error("Profile error:", profileError);
+    if (!authorized) {
       await supabaseClient.auth.signOut();
-      showToast("Admin profile not found.", true);
+      showToast("Your account is not authorized for Staff/Admin access.", true);
       return;
     }
 
-    if (profile.role !== "admin") {
-      await supabaseClient.auth.signOut();
-      showToast("You are not authorized as an admin.", true);
-      return;
-    }
-
-    state.isAdmin = true;
-    saveAdminSession(email);
+    await loadInventoryOpsData();
 
     go("admin", {
       adminSection: "dashboard"
     });
 
-    showToast("Successfully signed in.");
+    showToast(`Signed in as ${state.userRole}.`);
 
   } catch (err) {
 
@@ -2767,11 +4851,174 @@ document.addEventListener("submit", async (e)=>{
   return;
 }
 
+  if(type==="newsletter-subscribe"){
+    const email = String(fd.get("email") || "").trim();
+    if(!email){ showToast("Enter a valid email address.", true); return; }
+    try{
+      const { error } = await supabaseClient.from("enquiries").insert({
+        name: "Launch Updates Subscriber",
+        email,
+        phone: null,
+        message: "[Launch Updates] Subscribed to January 2027 Launch & New Arrivals",
+        status: "new"
+      });
+      if(error) throw error;
+      form.reset();
+      showToast("Subscribed to Shehnshah Motors launch & product updates!");
+    }catch(err){
+      console.error("Subscribe error:", err);
+      showToast("Could not subscribe right now: " + (err.message || "Error"), true);
+    }
+    return;
+  }
+
+  if(type==="checkout"){
+    const items = cartProducts();
+    if(!items.length){ showToast("Your cart is empty.", true); return; }
+    state.checkoutSubmitting = true;
+    render();
+    try{
+      const customerName = String(fd.get("customerName") || "").trim();
+      const customerPhone = String(fd.get("customerPhone") || "").trim();
+      const customerEmail = String(fd.get("customerEmail") || "").trim();
+      const city = String(fd.get("city") || "").trim();
+      const address = String(fd.get("address") || "").trim();
+      const vehicleInfo = String(fd.get("vehicleInfo") || "").trim();
+      const paymentMethod = String(fd.get("paymentMethod") || "cod").trim();
+      const notes = String(fd.get("notes") || "").trim();
+
+      const { data, error } = await supabaseClient.functions.invoke("api", {
+        body: {
+          action: "create-order",
+          customerName,
+          customerPhone,
+          customerEmail,
+          city,
+          address,
+          vehicleInfo,
+          paymentMethod,
+          notes,
+          items: items.map(({ product, qty }) => ({ product_id: product.id, quantity: qty }))
+        }
+      });
+
+      if(error){
+        let errMsg = error.message || "Checkout failed.";
+        try{
+          if(error.context && typeof error.context.json === "function"){
+            const body = await error.context.json();
+            if(body?.error) errMsg = body.error;
+          }
+        }catch(_e){}
+        throw new Error(errMsg);
+      }
+      if(!data?.order) throw new Error(data?.error || "Could not create order.");
+
+      state.lastOrderReceipt = {
+        ...data.order,
+        customer_name: customerName,
+        customer_phone: customerPhone,
+        customer_email: customerEmail,
+        shipping_address: { city, address },
+        payment_method: paymentMethod,
+        vehicle_info: vehicleInfo,
+        notes,
+        items: items.map(({ product, qty }) => ({
+          product_name: product.name,
+          sku: product.sku,
+          unit_price: product.price,
+          quantity: qty,
+          total_price: Number(product.price || 0) * qty
+        }))
+      };
+
+      state.cart = [];
+      saveShopState();
+      state.checkoutSubmitting = false;
+      await loadAll();
+      showToast(`Order ${data.order.order_number} placed!`);
+      go("order-success");
+    }catch(err){
+      console.error("Checkout error:", err);
+      state.checkoutSubmitting = false;
+      showToast(err.message || "Could not place order.", true);
+      render();
+    }
+    return;
+  }
+
+  if(type==="track-order"){
+    state.trackOrderError = "";
+    try{
+      const orderNumber = String(fd.get("orderNumber") || "").trim();
+      const phone = String(fd.get("phone") || "").trim();
+      const { data, error } = await supabaseClient.functions.invoke("api", {
+        body: { action: "track-order", orderNumber, phone }
+      });
+      if(error){
+        let errMsg = error.message || "Order lookup failed.";
+        try{
+          if(error.context && typeof error.context.json === "function"){
+            const body = await error.context.json();
+            if(body?.error) errMsg = body.error;
+          }
+        }catch(_e){}
+        throw new Error(errMsg);
+      }
+      if(!data?.order) throw new Error(data?.error || "Order not found.");
+      state.trackedOrder = data.order;
+      render();
+    }catch(err){
+      state.trackedOrder = null;
+      state.trackOrderError = err.message || "Could not find matching order.";
+      render();
+    }
+    return;
+  }
+
+  if(type==="update-order-status"){
+    try{
+      const orderId = String(fd.get("orderId") || "").trim();
+      const status = String(fd.get("status") || "").trim();
+      const paymentStatus = String(fd.get("paymentStatus") || "").trim();
+      const { error } = await supabaseClient.rpc("update_order_status_atomic", {
+        p_order_id: orderId,
+        p_new_status: status,
+        p_payment_status: paymentStatus || null
+      });
+      if(error) throw error;
+      await loadAll();
+      showToast(`Order updated to ${status.toUpperCase()}.`);
+      render();
+    }catch(err){
+      console.error("Update order status error:", err);
+      showToast("Order update failed: " + (err.message || "Error"), true);
+    }
+    return;
+  }
+
   if(type==="contact"){
-    DB.messages.push({ id:uid(), name:fd.get("name"), contact:fd.get("contact"), message:fd.get("message"), date:Date.now() });
-    await saveMessages();
-    form.reset();
-    showToast("Message sent — we'll be in touch!");
+    try{
+      const name = String(fd.get("name") || "").trim();
+      const contact = String(fd.get("contact") || "").trim();
+      const message = String(fd.get("message") || "").trim();
+      const isEmail = contact.includes("@");
+      const { error } = await supabaseClient.from("enquiries").insert({
+        name,
+        email: isEmail ? contact : null,
+        phone: isEmail ? null : contact,
+        subject: "Website Contact Enquiry",
+        message,
+        status: "new"
+      });
+      if(error) throw error;
+      if(isAuthorizedStaff()) await loadInventoryOpsData();
+      form.reset();
+      showToast("Message sent — we'll be in touch!");
+    }catch(err){
+      console.error("Contact submit error:", err);
+      showToast("Could not send message: " + (err.message || "Error"), true);
+    }
     return;
   }
 
@@ -2900,6 +5147,50 @@ document.addEventListener("submit", async (e)=>{
     render();
     return;
   }
+  if(type==="seo-settings"){
+    if(state.userRole!=="admin"){ showToast("Admin only.", true); return; }
+    DB.seoSettings = {
+      siteTitle: String(fd.get("siteTitle")||"").trim(),
+      canonicalBase: String(fd.get("canonicalBase")||"").trim().replace(/\/+$/, ""),
+      robots: String(fd.get("robots")||"index, follow"),
+      ogImage: String(fd.get("ogImage")||"").trim(),
+      keywords: String(fd.get("keywords")||"").trim(),
+      defaultDescription: String(fd.get("defaultDescription")||"").trim()
+    };
+    await saveSeoSettings();
+    showToast("SEO settings saved.");
+    render();
+    return;
+  }
+  if(type==="user-role"){
+    if(state.userRole!=="admin"){ showToast("Admin access required.", true); return; }
+    const userId = String(fd.get("userId")||"").trim();
+    const role = String(fd.get("role")||"customer").trim();
+    const isActive = form.querySelector('input[name="isActive"]')?.checked ?? true;
+    if(!userId) return;
+    if(state.user && userId === state.user.id){
+      showToast("You cannot modify your own active Admin account.", true);
+      return;
+    }
+    if(!["customer","staff","admin"].includes(role)){
+      showToast("Invalid role selected.", true);
+      return;
+    }
+    try{
+      const { error } = await supabaseClient
+        .from("profiles")
+        .update({ role, is_active: isActive })
+        .eq("id", userId);
+      if(error) throw error;
+      await loadInventoryOpsData();
+      showToast(`Updated user role to ${role} (${isActive ? "Active" : "Disabled"}).`);
+      render();
+    }catch(err){
+      console.error("User role update error:", err);
+      showToast("Could not update user role: " + (err.message || "Error"), true);
+    }
+    return;
+  }
 
   if (type === "vehicle-brand") {
 
@@ -3014,13 +5305,162 @@ if (modelError) {
   }
 
 
+  await loadAll();
+
   showToast("Vehicle brand saved successfully.");
 
   render();
 
   return;
 }
-  if(type==="vehicle-model"){const brand=String(fd.get("brand")||"").trim(),model=String(fd.get("model")||"").trim(),b=(DB.meta.carBrands||[]).find(x=>x.name===brand);if(!b||!model){showToast("Enter a valid model.",true);return;}b.models=Array.isArray(b.models)?b.models:[];if(!b.models.includes(model))b.models.push(model);await saveMeta();showToast("Car model added.");render();return;}
+  if(type==="vehicle-model"){
+    const brandName=String(fd.get("brand")||"").trim();
+    const modelName=String(fd.get("model")||"").trim();
+    const brandObj=(DB.vehicleBrands||[]).find(x=>x.name===brandName);
+    if(!brandObj || !modelName){showToast("Enter a valid model.",true);return;}
+    try{
+      const { data: existingModel, error: checkErr } = await supabaseClient
+        .from("vehicle_models")
+        .select("id")
+        .eq("brand_id", brandObj.id)
+        .ilike("name", modelName)
+        .maybeSingle();
+      if(checkErr) throw checkErr;
+      if(!existingModel){
+        const slug=modelName.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+        const { error: insertErr } = await supabaseClient
+          .from("vehicle_models")
+          .insert({ brand_id: brandObj.id, name: modelName, slug });
+        if(insertErr) throw insertErr;
+      }
+      await loadAll();
+      showToast("Car model added.");
+      render();
+    }catch(err){
+      console.error("Model add error:", err);
+      showToast("Could not add model: " + (err.message || "Permission denied"), true);
+    }
+    return;
+  }
+
+  if(type==="adjust-stock"){
+    try{
+      const productId = String(fd.get("productId") || "").trim();
+      const rawReason = String(fd.get("reason") || "adjustment").trim();
+      const qty = Math.abs(parseInt(fd.get("quantity"), 10) || 0);
+      if(!productId || qty <= 0){ showToast("Enter a valid positive quantity.", true); return; }
+      const isOut = rawReason === "damage" || rawReason === "sale" || rawReason === "manual_out";
+      const reason = rawReason === "manual_out" ? "adjustment" : rawReason;
+      const delta = isOut ? -qty : qty;
+      const rawCost = fd.get("unitCost");
+      const unitCost = rawCost !== null && String(rawCost).trim() !== "" ? Number(rawCost) : null;
+      const reference = String(fd.get("reference") || "").trim() || null;
+      const notes = String(fd.get("notes") || "").trim() || null;
+
+      const { error } = await supabaseClient.rpc("adjust_product_stock", {
+        p_product_id: productId,
+        p_delta: delta,
+        p_reason: reason,
+        p_unit_cost: unitCost,
+        p_reference: reference,
+        p_notes: notes
+      });
+      if(error) throw error;
+
+      state.adjustingProductId = null;
+      await loadAll();
+      showToast(`Stock ${delta >= 0 ? "increased" : "deducted"} (${delta >= 0 ? "+" + delta : delta}).`);
+      render();
+    }catch(err){
+      console.error("Stock adjust error:", err);
+      showToast("Stock update failed: " + (err.message || "Error"), true);
+    }
+    return;
+  }
+
+  if(type==="receive-po"){
+    try{
+      const supplierId = String(fd.get("supplierId") || "").trim() || null;
+      const productId = String(fd.get("productId") || "").trim();
+      const quantity = parseInt(fd.get("quantity"), 10) || 0;
+      const unitCost = Number(fd.get("unitCost") || 0);
+      const poNumber = String(fd.get("poNumber") || "").trim() || `PO-${Date.now().toString().slice(-6)}`;
+      const notes = String(fd.get("notes") || "").trim() || null;
+      if(!productId || quantity <= 0){ showToast("Select a product and valid quantity.", true); return; }
+
+      const { data: po, error: poErr } = await supabaseClient
+        .from("purchase_orders")
+        .insert({
+          po_number: poNumber,
+          supplier_id: supplierId,
+          status: "received",
+          total_cost: quantity * unitCost,
+          notes,
+          received_at: new Date().toISOString(),
+          created_by: state.user?.id || null
+        })
+        .select()
+        .single();
+      if(poErr) throw poErr;
+
+      const { error: itemErr } = await supabaseClient
+        .from("purchase_order_items")
+        .insert({
+          purchase_order_id: po.id,
+          product_id: productId,
+          quantity,
+          unit_cost: unitCost
+        });
+      if(itemErr) throw itemErr;
+
+      const { error: stkErr } = await supabaseClient.rpc("adjust_product_stock", {
+        p_product_id: productId,
+        p_delta: quantity,
+        p_reason: "restock",
+        p_unit_cost: unitCost,
+        p_reference: po.po_number,
+        p_notes: notes || "Purchase Order received"
+      });
+      if(stkErr) throw stkErr;
+
+      await loadAll();
+      showToast(`PO ${po.po_number} received (+${quantity} units).`);
+      render();
+    }catch(err){
+      console.error("Receive PO error:", err);
+      showToast("Could not receive PO: " + (err.message || "Error"), true);
+    }
+    return;
+  }
+
+  if(type==="supplier"){
+    try{
+      const id = String(fd.get("id") || "").trim();
+      const payload = {
+        name: String(fd.get("name") || "").trim(),
+        contact_person: String(fd.get("contactPerson") || "").trim() || null,
+        phone: String(fd.get("phone") || "").trim() || null,
+        email: String(fd.get("email") || "").trim() || null,
+        address: String(fd.get("address") || "").trim() || null
+      };
+      if(!payload.name){ showToast("Supplier name is required.", true); return; }
+      if(id){
+        const { error } = await supabaseClient.from("suppliers").update(payload).eq("id", id);
+        if(error) throw error;
+      }else{
+        const { error } = await supabaseClient.from("suppliers").insert(payload);
+        if(error) throw error;
+      }
+      state.editingSupplierId = null;
+      await loadInventoryOpsData();
+      showToast(id ? "Supplier updated." : "Supplier added.");
+      render();
+    }catch(err){
+      console.error("Supplier save error:", err);
+      showToast("Could not save supplier: " + (err.message || "Error"), true);
+    }
+    return;
+  }
 
   if(type==="product"){
 
@@ -3146,10 +5586,32 @@ if (modelError) {
           fd.get("oldPrice") || 0
         ),
 
+      costPrice:
+        fd.get("costPrice") === null || String(fd.get("costPrice") || "").trim() === ""
+          ? null
+          : Number(fd.get("costPrice")),
+
       stock:
         fd.get("stock") === ""
           ? null
           : Number(fd.get("stock")),
+
+      lowStockThreshold:
+        fd.get("lowStockThreshold") === null || String(fd.get("lowStockThreshold") || "").trim() === ""
+          ? 5
+          : Number(fd.get("lowStockThreshold")),
+
+      warehouseBin:
+        String(fd.get("warehouseBin") || "").trim(),
+
+      barcode:
+        String(fd.get("barcode") || "").trim(),
+
+      unit:
+        String(fd.get("unit") || "pcs").trim() || "pcs",
+
+      supplierId:
+        String(fd.get("supplierId") || "").trim(),
 
       brand:
         String(
@@ -3200,6 +5662,9 @@ if (modelError) {
 
     /* ================= ADD OR UPDATE ================= */
 
+    let targetId = id;
+    const prevStock = id ? (DB.products.find(p => p.id === id)?.stock ?? null) : null;
+
     if (id) {
 
       const idx =
@@ -3214,17 +5679,45 @@ if (modelError) {
 
     } else {
 
-      DB.products.push({
-        id: uid(),
+      const newProduct = {
+        id: crypto.randomUUID ? crypto.randomUUID() : uid(),
         ...payload
-      });
+      };
+      targetId = newProduct.id;
+      DB.products.push(newProduct);
 
     }
 
 
     /* SAVE TO SUPABASE FIRST */
 
-    await saveProducts();
+    await saveProducts(targetId);
+
+    const savedProd = DB.products.find(p => p.id === targetId);
+    if (!id && savedProd && savedProd.stock !== null && savedProd.stock > 0 && isAuthorizedStaff()) {
+      await supabaseClient.from("inventory_movements").insert({
+        product_id: savedProd.id,
+        change_qty: Number(savedProd.stock),
+        previous_stock: 0,
+        new_stock: Number(savedProd.stock),
+        reason: "initial",
+        unit_cost: savedProd.costPrice,
+        notes: "Initial stock on product creation",
+        created_by: state.user?.id || null
+      });
+    } else if (id && savedProd && prevStock !== savedProd.stock && savedProd.stock !== null && isAuthorizedStaff()) {
+      const oldQty = Number(prevStock || 0);
+      const newQty = Number(savedProd.stock);
+      await supabaseClient.from("inventory_movements").insert({
+        product_id: savedProd.id,
+        change_qty: newQty - oldQty,
+        previous_stock: oldQty,
+        new_stock: newQty,
+        reason: "adjustment",
+        notes: "Updated via product editor",
+        created_by: state.user?.id || null
+      });
+    }
 
 
     /* ONLY SHOW SUCCESS AFTER SAVE */
@@ -3270,55 +5763,167 @@ if (modelError) {
 }
 
   if(type==="ppf"){
-    const id = fd.get("id");
-    const carSelect = fd.get("carSelect");
-    const carNew = (fd.get("carNew")||"").trim();
-    const car = carNew || carSelect;
-    if(!car || car==="__new__"){ showToast("Please select or enter a car.", true); return; }
-    if(!DB.meta.cars.includes(car)){ DB.meta.cars.push(car); await saveMeta(); }
-    const file = fd.get("image");
-    let image = id ? (DB.ppfEntries.find(p=>p.id===id)?.image || "") : "";
-    if(file && file.size>0) image = await fileToCompressedDataURL(file);
-    const payload = { car, details:fd.get("details"), image };
-    if(id){
-      const idx = DB.ppfEntries.findIndex(p=>p.id===id);
-      DB.ppfEntries[idx] = {...DB.ppfEntries[idx], ...payload};
-      showToast("PPF entry updated.");
-    } else {
-      DB.ppfEntries.push({ id:uid(), ...payload });
-      showToast("PPF entry added.");
+    try{
+      const id = String(fd.get("id") || "").trim();
+      const carSelect = String(fd.get("carSelect") || "").trim();
+      const carNew = String(fd.get("carNew") || "").trim();
+      const car = carNew || carSelect;
+      if(!car || car==="__new__"){ showToast("Please select or enter a car.", true); return; }
+
+      const file = fd.get("image");
+      let image = id ? (DB.ppfEntries.find(p=>p.id===id)?.image || "") : "";
+      if(file && file.size>0){
+        const uploaded = await uploadStorageFile(file, "services");
+        image = uploaded.url;
+      }
+
+      const ppfCat = await ensureServiceCategory("PPF", "ppf");
+      const baseSlug = car.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || "ppf";
+      const details = String(fd.get("details") || "").trim();
+
+      if(id){
+        const { error } = await supabaseClient.from("services").update({
+          category_id: ppfCat.id,
+          name: car,
+          description: details || null,
+          image_url: image || null
+        }).eq("id", id);
+        if(error) throw error;
+        showToast("PPF entry updated.");
+      } else {
+        const slug = `ppf-${baseSlug}-${Date.now().toString(36)}`;
+        const { error } = await supabaseClient.from("services").insert({
+          category_id: ppfCat.id,
+          name: car,
+          slug,
+          description: details || null,
+          image_url: image || null,
+          is_active: true
+        });
+        if(error) throw error;
+        showToast("PPF entry added.");
+      }
+      await loadAll();
+      state.editingPpfId=null; state.newCarMode=false;
+      render();
+    }catch(err){
+      console.error("PPF save error:", err);
+      showToast("Could not save PPF entry: " + (err.message || "Error"), true);
     }
-    await savePpf();
-    state.editingPpfId=null; state.newCarMode=false;
-    render();
     return;
   }
 
   if(type==="mod"){
-    const id = fd.get("id");
-    const catSelect = fd.get("catSelect");
-    const catNew = (fd.get("catNew")||"").trim();
-    const category = catNew || catSelect;
-    if(!category || category==="__new__"){ showToast("Please select or enter a category.", true); return; }
-    if(!DB.meta.modCategories.includes(category)){ DB.meta.modCategories.push(category); await saveMeta(); }
-    const file = fd.get("image");
-    let image = id ? (DB.modifications.find(m=>m.id===id)?.image || "") : "";
-    if(file && file.size>0) image = await fileToCompressedDataURL(file);
-    const payload = { name:fd.get("name"), price:Number(fd.get("price")||0), category, image };
-    if(id){
-      const idx = DB.modifications.findIndex(m=>m.id===id);
-      DB.modifications[idx] = {...DB.modifications[idx], ...payload};
-      showToast("Modification updated.");
-    } else {
-      DB.modifications.push({ id:uid(), ...payload });
-      showToast("Modification added.");
+    try{
+      const id = String(fd.get("id") || "").trim();
+      const catSelect = String(fd.get("catSelect") || "").trim();
+      const catNew = String(fd.get("catNew") || "").trim();
+      const category = catNew || catSelect;
+      if(!category || category==="__new__"){ showToast("Please select or enter a category.", true); return; }
+
+      const file = fd.get("image");
+      let image = id ? (DB.modifications.find(m=>m.id===id)?.image || "") : "";
+      if(file && file.size>0){
+        const uploaded = await uploadStorageFile(file, "services");
+        image = uploaded.url;
+      }
+
+      const modCat = await ensureServiceCategory(category);
+      const modName = String(fd.get("name") || "").trim();
+      const baseSlug = modName.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || "mod";
+
+      if(id){
+        const { error } = await supabaseClient.from("services").update({
+          category_id: modCat.id,
+          name: modName,
+          price: Number(fd.get("price")||0),
+          image_url: image || null
+        }).eq("id", id);
+        if(error) throw error;
+        showToast("Modification updated.");
+      } else {
+        const slug = `mod-${baseSlug}-${Date.now().toString(36)}`;
+        const { error } = await supabaseClient.from("services").insert({
+          category_id: modCat.id,
+          name: modName,
+          slug,
+          price: Number(fd.get("price")||0),
+          image_url: image || null,
+          is_active: true
+        });
+        if(error) throw error;
+        showToast("Modification added.");
+      }
+      await loadAll();
+      state.editingModId=null; state.newCatMode=false;
+      render();
+    }catch(err){
+      console.error("Modification save error:", err);
+      showToast("Could not save modification: " + (err.message || "Error"), true);
     }
-    await saveMods();
-    state.editingModId=null; state.newCatMode=false;
-    render();
     return;
   }
 });
+
+async function invokeEdgeApi(body) {
+  const { data, error } = await supabaseClient.functions.invoke("api", { body });
+  if (error) {
+    let errMsg = error.message || "Request failed.";
+    try {
+      if (error.context && typeof error.context.json === "function") {
+        const errBody = await error.context.json();
+        if (errBody?.error) errMsg = errBody.error;
+      }
+    } catch (_e) {}
+    throw new Error(errMsg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data || {};
+}
+
+function connectLiveChatbot() {
+  if (!window.ShehnshahChatbot?.registerHandler || !supabaseClient) return;
+  window.ShehnshahChatbot.registerHandler(
+    async (message, ctx = {}) => {
+      return await invokeEdgeApi({
+        action: "chatbot",
+        message,
+        quickId: ctx.quickId || "",
+        route: ctx.route || state.route || "home"
+      });
+    },
+    {
+      onHandover: async ({ name, phone, message }) => {
+        const res = await invokeEdgeApi({
+          action: "chatbot-handover",
+          name,
+          phone,
+          message
+        });
+        if (typeof isAuthorizedStaff === "function" && isAuthorizedStaff()) {
+          await loadInventoryOpsData();
+        }
+        return res;
+      },
+      onNavigate: ({ productId, route, brand, model }) => {
+        if (productId) {
+          go("product-detail", { selectedProductId: productId });
+          return;
+        }
+        if (brand || model) {
+          go("products", {
+            prodBrand: brand || "",
+            prodModel: model || "",
+            prodCar: "",
+            productSearch: ""
+          });
+          return;
+        }
+        if (route) go(route);
+      }
+    }
+  );
+}
 
 /* ---------------- init ---------------- */
 (async function init() {
@@ -3338,9 +5943,11 @@ if (modelError) {
     </div>
   `;
 
-  /* Never allow loading to stay forever */
+  /* Never allow loading to stay forever; still re-render if cloud data arrives late */
+  let timedOut = false;
   const timeout = new Promise((resolve) => {
     setTimeout(() => {
+      timedOut = true;
       console.warn("Loading timed out — continuing with available data.");
       resolve();
     }, 8000);
@@ -3348,8 +5955,41 @@ if (modelError) {
 
   try {
 
+    await restoreAuthSession();
+
+    if (supabaseClient?.auth?.onAuthStateChange) {
+      supabaseClient.auth.onAuthStateChange(async (event, session) => {
+        if (event === "SIGNED_OUT" || !session?.user) {
+          clearAuthState();
+          DB.orders = [];
+          DB.suppliers = [];
+          DB.inventoryMovements = [];
+          DB.purchaseOrders = [];
+          DB.messages = [];
+          DB.staffProfiles = [];
+          if (state.route === "admin") render();
+          return;
+        }
+        if (event === "TOKEN_REFRESHED" || event === "USER_UPDATED") {
+          await applyAuthenticatedUser(session.user);
+        }
+      });
+    }
+
+  } catch (error) {
+
+    console.error("Error restoring auth session:", error);
+
+  }
+
+  try {
+
+    const loadPromise = loadAll().then(() => {
+      if (timedOut) render();
+    });
+
     await Promise.race([
-      loadAll(),
+      loadPromise,
       timeout
     ]);
 
@@ -3371,22 +6011,11 @@ if (modelError) {
 
   try {
 
-    loadAdminSession();
-
-  } catch (error) {
-
-    console.error("Error restoring admin session:", error);
-
-  }
-
-  try {
-
-    const route = location.hash.replace("#", "");
-
-    if (route) {
-      state.route = route;
+    if (location.hash) {
+      applyHashRoute(location.hash);
     }
 
+    connectLiveChatbot();
     render();
 
   } catch (error) {
@@ -3510,41 +6139,3 @@ async function loadShopByCarDropdown() {
         });
 
 }
-
-// ===============================
-// LIGHT / DARK THEME
-// ===============================
-
-function updateThemeButton() {
-  const button = document.getElementById("themeToggle");
-
-  if (!button) return;
-
-  const currentTheme =
-    document.documentElement.getAttribute("data-theme") || "light";
-
-  const icon = button.querySelector(".theme-icon");
-  const text = button.querySelector(".theme-text");
-
-  if (currentTheme === "dark") {
-    if (icon) icon.textContent = "☾";
-    if (text) text.textContent = "DARK";
-  } else {
-    if (icon) icon.textContent = "☀";
-    if (text) text.textContent = "LIGHT";
-  }
-}
-
-
-// Event delegation — works even when navbar is created dynamically
-document.addEventListener("click", function (e) {
-
-  const themeButton = e.target.closest("#themeToggle");
-
-  if (!themeButton) return;
-
-  toggleTheme();
-
-  updateThemeButton();
-
-});
